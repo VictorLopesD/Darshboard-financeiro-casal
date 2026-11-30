@@ -5276,6 +5276,19 @@ function loadLocalDatabase() {
       dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
       saveLocalDatabase();
     }
+
+    // Garante que todas as contas tenham status (padrão 'pendente' até confirmação explícita de pagamento)
+    if (dbState && Array.isArray(dbState.transactions)) {
+      let needsSave = false;
+      dbState.transactions.forEach((tx) => {
+        if (!tx.status) {
+          // Meses anteriores a 2026-11 iniciam como pagos por histórico; do mês atual em diante iniciam como pendente
+          tx.status = (tx.mes && tx.mes < '2026-11') ? 'pago' : 'pendente';
+          needsSave = true;
+        }
+      });
+      if (needsSave) saveLocalDatabase();
+    }
   } catch (err) {
     console.warn('Erro ao carregar banco local, restaurando padrão:', err);
     dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
@@ -5705,6 +5718,114 @@ function updatePaymentMethodDropdowns() {
 
 
 // ============================================================
+// 5.5 GESTÃO DE STATUS DE CONTAS (Pendente, Paga, Em Atraso)
+// ============================================================
+
+/**
+ * Retorna status e estilo para exibição de uma conta/transação:
+ * - 'pago': confirmada como paga ou recebida
+ * - 'atrasado': pendente e a data é anterior ao dia de hoje
+ * - 'hoje': pendente e vence no dia de hoje
+ * - 'pendente': pendente com vencimento futuro ou em meses à frente
+ */
+function getTransactionStatusInfo(tx) {
+  const isReceita = tx.tipo === 'receita';
+  const isPago = tx.status === 'pago' || tx.status === 'recebido';
+
+  if (isPago) {
+    return {
+      statusKey: 'pago',
+      label: isReceita ? 'Recebido' : 'Pago',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100',
+      icon: 'fa-solid fa-circle-check text-emerald-600',
+      nextAction: 'Marcar como Pendente'
+    };
+  }
+
+  // Verifica atraso baseado na data de hoje
+  const todayStr = new Date().toISOString().split('T')[0];
+  const txDate = tx.data || (tx.mes ? `${tx.mes}-10` : todayStr);
+
+  if (txDate < todayStr) {
+    return {
+      statusKey: 'atrasado',
+      label: 'Em atraso',
+      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/80 hover:bg-rose-100 animate-pulse',
+      icon: 'fa-solid fa-triangle-exclamation text-rose-600',
+      nextAction: isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'
+    };
+  }
+
+  if (txDate === todayStr) {
+    return {
+      statusKey: 'hoje',
+      label: 'Vence hoje',
+      badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 hover:bg-amber-100',
+      icon: 'fa-solid fa-bell text-amber-600',
+      nextAction: isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'
+    };
+  }
+
+  return {
+    statusKey: 'pendente',
+    label: isReceita ? 'A receber' : 'Pendente',
+    badgeClass: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200',
+    icon: 'fa-solid fa-clock text-slate-400',
+    nextAction: isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'
+  };
+}
+
+/**
+ * Alterna rapidamente o status da conta entre Pendente e Paga/Recebida com 1 clique
+ */
+function toggleTransactionStatus(txId) {
+  if (!dbState || !dbState.transactions) return;
+  const tx = dbState.transactions.find((t) => t.id === txId);
+  if (!tx) return;
+
+  const isCurrentlyPaid = tx.status === 'pago' || tx.status === 'recebido';
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  if (isCurrentlyPaid) {
+    tx.status = 'pendente';
+    delete tx.paidAt;
+    showToast(`"${tx.descricao}" alterado para Pendente ⏳`, 'info');
+  } else {
+    tx.status = 'pago';
+    tx.paidAt = todayStr;
+    const actionLabel = tx.tipo === 'receita' ? 'recebimento confirmado' : 'pagamento confirmado';
+    showToast(`"${tx.descricao}": ${actionLabel}! ✅`, 'success');
+  }
+
+  saveDatabase(currentUser);
+}
+
+/**
+ * Filtra a aba de lançamentos diretamente por um determinado status
+ */
+function filterTransactionsByStatus(statusKey) {
+  switchTab('transactions');
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
+
+  if (searchInput) searchInput.value = '';
+  if (typeSelect) typeSelect.value = 'all';
+  if (catSelect) catSelect.value = 'all';
+  if (paySelect) paySelect.value = 'all';
+  if (statusSelect) statusSelect.value = statusKey || 'all';
+
+  renderTransactionsTab();
+  showToast(`Filtrando extrato por: ${statusKey}`, 'info');
+
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+}
+
+
+// ============================================================
 // 6. ABA 1: VISÃO MENSAL (DASHBOARD)
 // ============================================================
 
@@ -5748,6 +5869,34 @@ function renderDashboardTab() {
   document.getElementById('kpi-despesas-fixas').textContent = formatBRL(contasFixasVariaveis);
   document.getElementById('kpi-cartoes-ativos').textContent = formatBRL(cartoesAtivosMes);
 
+  // Detalhamento de Confirmado vs Pendente nos Subtextos dos KPIs
+  const recSub = document.getElementById('kpi-receita-subtext');
+  if (recSub) {
+    const rPago = monthTxs
+      .filter((t) => t.tipo === 'receita' && (t.status === 'pago' || t.status === 'recebido'))
+      .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
+    const rPend = Math.max(0, receitaLiquidaReal - rPago);
+    recSub.textContent = `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
+  }
+
+  const fixSub = document.getElementById('kpi-despesas-subtext');
+  if (fixSub) {
+    const fPago = monthTxs
+      .filter((t) => t.tipo === 'despesa' && !activeCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
+      .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
+    const fPend = Math.max(0, contasFixasVariaveis - fPago);
+    fixSub.textContent = `Pago: ${formatBRL(fPago)} | A pagar: ${formatBRL(fPend)}`;
+  }
+
+  const cartSub = document.getElementById('kpi-cartoes-subtext');
+  if (cartSub) {
+    const cPago = monthTxs
+      .filter((t) => t.tipo === 'despesa' && activeCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
+      .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
+    const cPend = Math.max(0, cartoesAtivosMes - cPago);
+    cartSub.textContent = `Pago: ${formatBRL(cPago)} | A pagar: ${formatBRL(cPend)}`;
+  }
+
   const saldoLivreEl = document.getElementById('kpi-saldo-livre');
   const saldoLivreCard = document.getElementById('kpi-saldo-livre-card');
   const saldoLivreHint = document.getElementById('kpi-saldo-livre-hint');
@@ -5756,14 +5905,152 @@ function renderDashboardTab() {
   saldoLivreEl.textContent = formatBRL(saldoLivre);
   if (saldoLivre >= 0) {
     saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate';
-    saldoLivreHint.textContent = 'Saldo positivo para reserva';
-    saldoLivreHint.className = 'text-[11px] text-emerald-600 font-medium mt-1';
+    saldoLivreHint.textContent = 'Previsão: POSITIVO (+ saldo livre)';
+    saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
     saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
   } else {
     saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-rose-600 truncate';
-    saldoLivreHint.textContent = 'Atenção: Saldo livre negativo!';
-    saldoLivreHint.className = 'text-[11px] text-rose-600 font-medium mt-1';
+    saldoLivreHint.textContent = 'Alerta: NEGATIVO (no vermelho)';
+    saldoLivreHint.className = 'text-[11px] text-rose-600 font-bold mt-1';
     saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm';
+  }
+
+  // 2.5 BANNER DE PREVISÃO MENSAL: POSITIVO VS NEGATIVO
+  const bannerEl = document.getElementById('dashboard-projection-banner');
+  if (bannerEl) {
+    const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+    const monthLabel = monthObj ? monthObj.label : currentMonth;
+
+    const despesasTotal = contasFixasVariaveis + cartoesAtivosMes;
+    const despesasPagas = monthTxs
+      .filter((tx) => tx.tipo === 'despesa' && (tx.status === 'pago' || tx.status === 'recebido'))
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    const despesasPendentes = Math.max(0, despesasTotal - despesasPagas);
+
+    const despesasTxList = monthTxs.filter((tx) => tx.tipo === 'despesa');
+    const pagasCount = despesasTxList.filter((tx) => tx.status === 'pago' || tx.status === 'recebido').length;
+    const pendentesCount = despesasTxList.filter((tx) => tx.status !== 'pago' && tx.status !== 'recebido').length;
+    const atrasadasCount = despesasTxList.filter((tx) => getTransactionStatusInfo(tx).statusKey === 'atrasado').length;
+
+    const isPositivo = saldoLivre >= 0;
+
+    if (isPositivo) {
+      bannerEl.innerHTML = `
+        <div class="bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg relative overflow-hidden border border-emerald-500/40">
+          <div class="absolute -right-10 -bottom-10 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 shadow-sm">
+                  <i class="fa-solid fa-circle-check text-emerald-400"></i>
+                  PREVISÃO DO MÊS: POSITIVO ✅
+                </span>
+                <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
+                ${atrasadasCount > 0 ? `
+                  <button type="button" onclick="filterTransactionsByStatus('atrasado')" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40 animate-pulse hover:bg-rose-500/30 transition">
+                    <i class="fa-solid fa-triangle-exclamation"></i> ${atrasadasCount} em atraso
+                  </button>
+                ` : ''}
+              </div>
+
+              <div class="flex items-baseline gap-2 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Balanço Livre Previsto:</span>
+                <span class="text-xl sm:text-3xl font-black font-display text-emerald-400 tracking-tight">
+                  + ${formatBRL(saldoLivre)}
+                </span>
+              </div>
+
+              <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+                As receitas esperadas superam todas as despesas em <strong>${formatBRL(saldoLivre)}</strong>. 
+                Mesmo pagando todas as contas previstas (${formatBRL(despesasTotal)}), sobrará margem positiva para a reserva ou o cofre de dívidas.
+              </p>
+
+              <!-- Régua de Status de Contas -->
+              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span>Já Pago: <strong class="text-white">${formatBRL(despesasPagas)}</strong> (${pagasCount})</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  <span>A Pagar (Pendente): <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                  <span>Receita Prevista: <strong class="text-white">${formatBRL(receitaLiquidaReal)}</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Botões de Ação Rápida -->
+            <div class="flex sm:flex-col items-stretch gap-2 flex-shrink-0 pt-2 md:pt-0">
+              <button type="button" onclick="switchTab('payments')" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-emerald-500/20 active:scale-95 transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-list-check"></i>
+                <span>Checklist de Contas</span>
+              </button>
+              <button type="button" onclick="filterTransactionsByStatus('pendente')" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-clock"></i>
+                <span>Ver ${pendentesCount} Pendentes</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      const deficit = Math.abs(saldoLivre);
+      bannerEl.innerHTML = `
+        <div class="bg-gradient-to-r from-rose-950 via-slate-900 to-amber-950 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg relative overflow-hidden border border-rose-500/40">
+          <div class="absolute -right-10 -bottom-10 w-48 h-48 bg-rose-500/10 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500/20 text-rose-300 border border-rose-400/40 shadow-sm animate-pulse">
+                  <i class="fa-solid fa-triangle-exclamation text-rose-400"></i>
+                  ALERTA: PREVISÃO NO VERMELHO (NEGATIVO) ⚠️
+                </span>
+                <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
+              </div>
+
+              <div class="flex items-baseline gap-2 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Déficit Projetado:</span>
+                <span class="text-xl sm:text-3xl font-black font-display text-rose-400 tracking-tight">
+                  - ${formatBRL(deficit)}
+                </span>
+              </div>
+
+              <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+                As despesas previstas (<strong>${formatBRL(despesasTotal)}</strong>) superam a receita esperada (<strong>${formatBRL(receitaLiquidaReal)}</strong>). 
+                É necessário renegociar faturas, adiar compras ou cortar gastos variáveis antes do fechamento deste mês.
+              </p>
+
+              <!-- Régua de Status de Contas -->
+              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span>Já Pago: <strong class="text-white">${formatBRL(despesasPagas)}</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+                  <span>A Pagar (Pendente): <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Botões de Ação Rápida -->
+            <div class="flex sm:flex-col items-stretch gap-2 flex-shrink-0 pt-2 md:pt-0">
+              <button type="button" onclick="switchTab('payments')" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/30 active:scale-95 transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-list-check"></i>
+                <span>Ajustar Contas do Mês</span>
+              </button>
+              <button type="button" onclick="filterTransactionsByStatus('pendente')" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-clock"></i>
+                <span>Ver ${pendentesCount} Pendentes</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
   }
 
   // 3. Atualizar Tetos Mensais (Pets/Gatos, Mercado, Delivery, Lazer)
@@ -5974,6 +6261,7 @@ function renderTransactionsTab() {
   const typeVal = document.getElementById('filter-type')?.value || 'all';
   const catVal = document.getElementById('filter-category')?.value || 'all';
   const payVal = document.getElementById('filter-payment')?.value || 'all';
+  const statusVal = document.getElementById('filter-status')?.value || 'all';
 
   // Conjunto de cartões ativos para filtros precisos
   const activeCardIds = new Set(
@@ -6004,6 +6292,23 @@ function renderTransactionsTab() {
     filtered = filtered.filter((tx) => tx.formaPagamento === payVal);
   }
 
+  // Filtro de Status (Pendente, Pago/Recebido, Em Atraso)
+  if (statusVal !== 'all') {
+    filtered = filtered.filter((tx) => {
+      const info = getTransactionStatusInfo(tx);
+      if (statusVal === 'pendente') {
+        return info.statusKey === 'pendente' || info.statusKey === 'hoje';
+      }
+      if (statusVal === 'atrasado') {
+        return info.statusKey === 'atrasado';
+      }
+      if (statusVal === 'pago') {
+        return info.statusKey === 'pago';
+      }
+      return true;
+    });
+  }
+
   if (searchVal) {
     filtered = filtered.filter((tx) => 
       tx.descricao.toLowerCase().includes(searchVal) ||
@@ -6019,7 +6324,7 @@ function renderTransactionsTab() {
   const countLabel = document.getElementById('transactions-count-label');
   const totalLabel = document.getElementById('transactions-total-label');
   const btnClear = document.getElementById('btn-clear-filters');
-  const isAnyFilterActive = typeVal !== 'all' || catVal !== 'all' || payVal !== 'all' || searchVal !== '';
+  const isAnyFilterActive = typeVal !== 'all' || catVal !== 'all' || payVal !== 'all' || statusVal !== 'all' || searchVal !== '';
 
   if (btnClear) {
     if (isAnyFilterActive) btnClear.classList.remove('hidden');
@@ -6068,10 +6373,24 @@ function renderTransactionsTab() {
       ? `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-indigo-200">${tx.parcelaAtual}/${tx.parcelasTotal}</span>` 
       : '';
 
+    // Botão interativo de status
+    const statusInfo = getTransactionStatusInfo(tx);
+    const statusBtn = `
+      <button type="button" onclick="toggleTransactionStatus('${tx.id}')" 
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${statusInfo.badgeClass}" 
+        title="Clique para alternar: ${statusInfo.nextAction}">
+        <i class="${statusInfo.icon} text-[10px]"></i>
+        <span>${statusInfo.label}</span>
+      </button>
+    `;
+
     // Row Desktop
     tableHtml += `
       <tr class="hover:bg-slate-50 transition">
         <td class="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">${formatDateBr(tx.data)}</td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          ${statusBtn}
+        </td>
         <td class="py-3 px-4 font-semibold text-slate-800">
           ${escapeHTML(tx.descricao)} ${installmentBadge}
         </td>
@@ -6109,34 +6428,41 @@ function renderTransactionsTab() {
 
     // Card Mobile
     mobileHtml += `
-      <div class="p-3 bg-white rounded-xl mb-2 border border-slate-100 shadow-sm flex items-center justify-between gap-3">
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5 mb-0.5">
-            <span class="font-bold text-xs text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
-            ${installmentBadge}
+      <div class="p-3 bg-white rounded-xl mb-2 border border-slate-100 shadow-sm">
+        <div class="flex items-start justify-between gap-2 mb-1.5">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="font-bold text-xs text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
+              ${installmentBadge}
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap mt-0.5">
+              <span>${formatDateBr(tx.data)}</span>
+              <span>•</span>
+              <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria)}</span>
+              <span>•</span>
+              <span>${paymentLabel}</span>
+            </div>
           </div>
-          <div class="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
-            <span>${formatDateBr(tx.data)}</span>
-            <span>•</span>
-            <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria)}</span>
-            <span>•</span>
-            <span>${paymentLabel}</span>
-          </div>
-          <div class="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-            <span>Lançado por: ${userEmoji} ${tx.lancadoPor}</span>
-            <span>•</span>
-            <span>Resp: ${tx.responsavel}</span>
+          <div class="flex flex-col items-end flex-shrink-0">
+            <span class="font-bold text-xs sm:text-sm ${valColor}">${isDespesa ? '-' : '+'}${formatBRL(tx.valor)}</span>
+            <div class="mt-1">
+              ${statusBtn}
+            </div>
           </div>
         </div>
-
-        <div class="text-right flex flex-col items-end flex-shrink-0">
-          <span class="font-bold text-sm ${valColor}">${isDespesa ? '-' : '+'}${formatBRL(tx.valor)}</span>
-          <div class="flex items-center gap-1 mt-1">
-            <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="p-1.5 text-slate-400 hover:text-emerald-600">
-              <i class="fa-solid fa-pen text-xs"></i>
+        
+        <div class="flex items-center justify-between pt-1.5 border-t border-slate-50 text-[10px] text-slate-400">
+          <div class="flex items-center gap-2">
+            <span>${userEmoji} ${tx.lancadoPor}</span>
+            <span>•</span>
+            <span>Resp: ${tx.responsavel || 'Casa'}</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="p-1 text-slate-400 hover:text-emerald-600 transition" title="Editar">
+              <i class="fa-solid fa-pen text-[11px]"></i>
             </button>
-            <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="p-1.5 text-slate-400 hover:text-rose-600">
-              <i class="fa-solid fa-trash text-xs"></i>
+            <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="p-1 text-slate-400 hover:text-rose-600 transition" title="Excluir">
+              <i class="fa-solid fa-trash text-[11px]"></i>
             </button>
           </div>
         </div>
@@ -6167,10 +6493,12 @@ function filterTransactionsByKPI(kpiType) {
   const typeSelect = document.getElementById('filter-type');
   const catSelect = document.getElementById('filter-category');
   const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
 
   if (searchInput) searchInput.value = '';
   if (catSelect) catSelect.value = 'all';
   if (paySelect) paySelect.value = 'all';
+  if (statusSelect) statusSelect.value = 'all';
 
   let filterLabel = '';
 
@@ -6208,11 +6536,13 @@ function clearTransactionFilters() {
   const typeSelect = document.getElementById('filter-type');
   const catSelect = document.getElementById('filter-category');
   const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
 
   if (searchInput) searchInput.value = '';
   if (typeSelect) typeSelect.value = 'all';
   if (catSelect) catSelect.value = 'all';
   if (paySelect) paySelect.value = 'all';
+  if (statusSelect) statusSelect.value = 'all';
 
   renderTransactionsTab();
   showToast('Filtros do extrato limpos', 'info');
@@ -6275,9 +6605,9 @@ function renderPaymentsTab() {
       return false;
     });
 
-    const isPaid = !!paidTx;
-    const paidAmount = paidTx ? paidTx.valor : bill.valor;
-    const paidDate = paidTx ? paidTx.data : null;
+    const isPaid = !!(paidTx && (paidTx.status === 'pago' || paidTx.status === 'recebido'));
+    const paidAmount = (paidTx && isPaid) ? paidTx.valor : bill.valor;
+    const paidDate = (paidTx && isPaid) ? paidTx.data : null;
 
     return {
       ...bill,
@@ -6526,10 +6856,11 @@ window.handleConfirmValidatePayment = function(e) {
   const descricao = bill ? bill.descricao : 'Pagamento de Conta';
   const categoria = bill ? bill.categoria : 'Contas de Consumo';
 
-  // Cria a transação no extrato
+  // Cria a transação no extrato já confirmada como paga
   const newTx = {
     id: 'tx_pay_' + Date.now(),
     tipo: 'despesa',
+    status: 'pago',
     valor: valor,
     mes: currentMonth,
     data: data,
@@ -7206,6 +7537,10 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
       const radios = form.querySelectorAll('input[name="tx-tipo"]');
       radios.forEach((r) => { if (r.value === tx.tipo) r.checked = true; });
 
+      const statusRadios = form.querySelectorAll('input[name="tx-status"]');
+      const currentStatus = tx.status || 'pendente';
+      statusRadios.forEach((r) => { if (r.value === currentStatus) r.checked = true; });
+
       // Desabilita parcelamento em edição
       document.getElementById('tx-installment-group').classList.add('hidden');
     }
@@ -7217,6 +7552,10 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
     const radios = form.querySelectorAll('input[name="tx-tipo"]');
     radios.forEach((r) => { if (r.value === effectiveType) r.checked = true; });
     onTxTypeChange(effectiveType);
+
+    const statusRadios = form.querySelectorAll('input[name="tx-status"]');
+    const defaultStatus = (prefill && prefill.status) ? prefill.status : 'pendente';
+    statusRadios.forEach((r) => { if (r.value === defaultStatus) r.checked = true; });
 
     if (prefill) {
       if (prefill.valor) document.getElementById('tx-valor').value = prefill.valor;
@@ -7238,6 +7577,11 @@ function onTxTypeChange(type) {
   const catSelect = document.getElementById('tx-categoria');
   const paymentGroup = document.getElementById('tx-payment-group');
   const installmentGroup = document.getElementById('tx-installment-group');
+  const paidLabel = document.getElementById('tx-status-paid-label');
+
+  if (paidLabel) {
+    paidLabel.textContent = type === 'receita' ? '✅ Já Recebido' : '✅ Já Pago';
+  }
 
   if (type === 'receita') {
     catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
@@ -7283,6 +7627,7 @@ function handleSaveTransaction(e) {
 
   const txId = document.getElementById('tx-id').value;
   const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value || 'despesa';
+  const status = document.querySelector('input[name="tx-status"]:checked')?.value || 'pendente';
   const valorTotal = parseFloat(document.getElementById('tx-valor').value);
   const mesInicial = document.getElementById('tx-mes').value;
   const descricao = document.getElementById('tx-descricao').value.trim();
@@ -7305,6 +7650,7 @@ function handleSaveTransaction(e) {
       dbState.transactions[existingIdx] = {
         ...dbState.transactions[existingIdx],
         tipo,
+        status,
         valor: valorTotal,
         mes: mesInicial,
         descricao,
@@ -7325,6 +7671,7 @@ function handleSaveTransaction(e) {
     const newTx = {
       id: 'tx_' + Date.now(),
       tipo,
+      status,
       valor: valorTotal,
       mes: mesInicial,
       data: todayStr,
@@ -7350,6 +7697,7 @@ function handleSaveTransaction(e) {
       const pTx = {
         id: `tx_${Date.now()}_${i + 1}`,
         tipo,
+        status: i === 0 ? status : 'pendente', // Primeira parcela respeita a escolha, futuras iniciam pendentes
         valor: valorParcela,
         mes: targetMonth,
         data: todayStr,

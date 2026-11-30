@@ -293,6 +293,11 @@
           </div>
         </div>
 
+        <!-- BANNER DE PREVISÃO MENSAL: POSITIVO VS NEGATIVO -->
+        <div id="dashboard-projection-banner" class="transition-all duration-300">
+          <!-- Populated by JS -->
+        </div>
+
         <!-- 4 CARDS DE KPI MENSAL (BOTÕES INTERATIVOS PARA O EXTRATO) -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <!-- KPI 1: Receita Líquida Real -->
@@ -307,7 +312,7 @@
               R$ 0,00
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-              <span>Salários Victor &amp; Rafaela</span>
+              <span id="kpi-receita-subtext" class="truncate max-w-[80%]">Salários Victor &amp; Rafaela</span>
               <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
                 <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
               </span>
@@ -326,7 +331,7 @@
               R$ 0,00
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-              <span>Aluguel, Luz, Pix, Débito</span>
+              <span id="kpi-despesas-subtext" class="truncate max-w-[80%]">Aluguel, Luz, Pix, Débito</span>
               <span class="text-rose-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
                 <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
               </span>
@@ -345,7 +350,7 @@
               R$ 0,00
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-              <span>Mercado Pago, PicPay, Pan</span>
+              <span id="kpi-cartoes-subtext" class="truncate max-w-[80%]">Mercado Pago, PicPay, Pan</span>
               <span class="text-indigo-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
                 <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
               </span>
@@ -539,13 +544,23 @@
 
         <!-- Filtros Rápidos -->
         <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm space-y-3">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
             <!-- Busca -->
             <div class="relative lg:col-span-2">
               <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                 <i class="fa-solid fa-magnifying-glass text-xs"></i>
               </span>
               <input type="text" id="filter-search" oninput="renderTransactionsTab()" placeholder="Buscar por descrição..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+
+            <!-- Filtro Status -->
+            <div>
+              <select id="filter-status" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none font-semibold text-slate-700">
+                <option value="all">Todos os Status</option>
+                <option value="pendente">⏳ Pendentes</option>
+                <option value="pago">✅ Pagas / Recebidas</option>
+                <option value="atrasado">⚠️ Em Atraso</option>
+              </select>
             </div>
 
             <!-- Filtro Tipo -->
@@ -611,6 +626,7 @@
               <thead class="bg-slate-50/80 text-slate-500 text-[11px] uppercase tracking-wider border-b border-slate-200/80">
                 <tr>
                   <th class="py-3 px-4">Data</th>
+                  <th class="py-3 px-4">Status</th>
                   <th class="py-3 px-4">Descrição</th>
                   <th class="py-3 px-4">Categoria</th>
                   <th class="py-3 px-4">Pagamento</th>
@@ -1272,6 +1288,36 @@
           </div>
           <p id="tx-installment-preview" class="text-[11px] text-slate-500">
             Lançamento único no mês selecionado.
+          </p>
+        </div>
+
+        <!-- Status de Pagamento / Confirmação -->
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+          <label class="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+            <span class="flex items-center gap-1.5">
+              <i class="fa-solid fa-clock-rotate-left text-emerald-600"></i>
+              <span>Status do Lançamento</span>
+            </span>
+            <span class="text-[10px] text-slate-400 font-normal">Padrão: Pendente</span>
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="tx-status" value="pendente" checked class="peer sr-only">
+              <div class="p-2 rounded-xl border-2 border-slate-200 peer-checked:border-amber-500 peer-checked:bg-amber-50/70 peer-checked:text-amber-800 text-slate-600 text-xs font-semibold text-center transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-clock text-amber-500"></i>
+                <span>⏳ Pendente</span>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="tx-status" value="pago" class="peer sr-only">
+              <div class="p-2 rounded-xl border-2 border-slate-200 peer-checked:border-emerald-500 peer-checked:bg-emerald-50/70 peer-checked:text-emerald-800 text-slate-600 text-xs font-semibold text-center transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                <span id="tx-status-paid-label">✅ Pago / Recebido</span>
+              </div>
+            </label>
+          </div>
+          <p class="text-[10px] text-slate-400 mt-1.5">
+            Mantenha em <strong>Pendente</strong> para projeção futura. Confirme como <strong>Pago</strong> quando liquidar ou receber.
           </p>
         </div>
 
