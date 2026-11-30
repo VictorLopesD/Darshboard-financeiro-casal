@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Finanças Casal & Gatos - Victor & Rafaela
  * Aplicação Web PWA Completa & Sincronizada em Tempo Real
  */
@@ -135,6 +135,8 @@ const DEFAULT_DATABASE = {
       "status": "ativo",
       "limite": 5000,
       "saldoReferencia": 7388.03,
+      "diaFechamento": 3,
+      "diaVencimento": 10,
       "cor": "#009EE3",
       "obs": "Dívida parcelada paga em dia (Total R$ 7.388,03)"
     },
@@ -145,6 +147,8 @@ const DEFAULT_DATABASE = {
       "status": "ativo",
       "limite": 3500,
       "saldoReferencia": 5283.54,
+      "diaFechamento": 8,
+      "diaVencimento": 15,
       "cor": "#11C76F",
       "obs": "Parcelamentos pagos em dia (Total R$ 5.283,54)"
     },
@@ -155,6 +159,8 @@ const DEFAULT_DATABASE = {
       "status": "ativo",
       "limite": 2500,
       "saldoReferencia": 1006.64,
+      "diaFechamento": 5,
+      "diaVencimento": 12,
       "cor": "#F37021",
       "obs": "Cartão Rafaela (Total R$ 1.006,64)"
     },
@@ -165,6 +171,8 @@ const DEFAULT_DATABASE = {
       "status": "ativo",
       "limite": 4000,
       "saldoReferencia": 0,
+      "diaFechamento": 8,
+      "diaVencimento": 15,
       "cor": "#EC0000",
       "obs": "Cartão de reserva operacional"
     },
@@ -174,6 +182,8 @@ const DEFAULT_DATABASE = {
       "titular": "Victor",
       "status": "pausado",
       "saldoReferencia": 14889.74,
+      "diaFechamento": null,
+      "diaVencimento": null,
       "cor": "#820AD1",
       "obs": "Dívida pendente de regularização futura no cofre (R$ 14.889,74)"
     },
@@ -183,6 +193,8 @@ const DEFAULT_DATABASE = {
       "titular": "Rafaela",
       "status": "pausado",
       "saldoReferencia": 18532.54,
+      "diaFechamento": null,
+      "diaVencimento": null,
       "cor": "#FF7A00",
       "obs": "Dívida pendente de regularização futura no cofre (R$ 18.532,54)"
     }
@@ -5205,6 +5217,247 @@ let categoryChartInstance = null;
 let firestoreDb = null;
 let firestoreUnsubscribe = null;
 let isSyncingToCloud = false;
+let pendingFixedReplicateAction = null;
+
+
+// ============================================================
+// 1.5 UTILITÁRIOS DE CÁLCULO, DECIMAIS, DATAS E CONTAS FIXAS
+// ============================================================
+
+/**
+ * Converte valores numéricos com vírgula ou ponto (ex: "968,08", "968.08", "1.250,50") para float preciso
+ */
+function parseDecimalBR(rawVal) {
+  if (rawVal === null || rawVal === undefined) return NaN;
+  if (typeof rawVal === 'number') return isNaN(rawVal) ? NaN : Math.round(rawVal * 100) / 100;
+  let str = String(rawVal).replace(/R\$/gi, '').replace(/\s+/g, '').trim();
+  if (!str) return NaN;
+
+  const hasComma = str.includes(',');
+  const hasDot = str.includes('.');
+
+  if (hasComma && hasDot) {
+    if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
+      str = str.replace(/\./g, '').replace(',', '.');
+    } else {
+      str = str.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    str = str.replace(',', '.');
+  } else if (hasDot && (str.match(/\./g) || []).length > 1) {
+    str = str.replace(/\./g, '');
+  }
+
+  const num = parseFloat(str);
+  return isNaN(num) ? NaN : Math.round(num * 100) / 100;
+}
+
+/**
+ * Formata um número para edição com vírgula decimal (ex: 968.08 -> "968,08")
+ */
+function formatInputDecimalBR(val) {
+  const num = parseFloat(val);
+  if (isNaN(num)) return '';
+  return num.toFixed(2).replace('.', ',');
+}
+
+/**
+ * Monta uma data YYYY-MM-DD válida para um mês específico, ajustando dias acima do fim do mês (ex: 31 em Fev -> 28/29)
+ */
+function buildDateForMonth(monthId, day) {
+  const safeMonth = (monthId && monthId.includes('-')) ? monthId : currentMonth;
+  const parts = safeMonth.split('-');
+  const year = parseInt(parts[0], 10) || new Date().getFullYear();
+  const monthNum = parseInt(parts[1], 10) || (new Date().getMonth() + 1);
+  const maxDay = new Date(year, monthNum, 0).getDate();
+  const clampedDay = Math.min(Math.max(parseInt(day, 10) || 10, 1), maxDay);
+  return `${year}-${String(monthNum).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+/**
+ * Retorna a data de vencimento efetiva de uma transação
+ */
+function getTransactionDueDate(tx) {
+  if (!tx) return new Date().toISOString().split('T')[0];
+  return tx.dataVencimento || tx.data || buildDateForMonth(tx.mes || currentMonth, 10);
+}
+
+/**
+ * Retorna os dados efetivos de uma conta fixa para um mês específico (considerando sobrescritas mensais)
+ */
+function getEffectiveRecurringBill(bill, monthId) {
+  if (!bill) return null;
+  const override = bill.monthlyOverrides && bill.monthlyOverrides[monthId];
+  if (!override) return { ...bill, hasMonthlyOverride: false };
+  return {
+    ...bill,
+    ...override,
+    id: bill.id,
+    hasMonthlyOverride: true
+  };
+}
+
+/**
+ * Verifica se uma transação corresponde a uma conta fixa (por ID ou descrição)
+ */
+function txMatchesRecurringBill(tx, bill, prevDesc = null) {
+  if (!tx || !bill) return false;
+  if (tx.tipo !== 'despesa') return false;
+  if (tx.recurringBillId && tx.recurringBillId === bill.id) return true;
+
+  const txDesc = (tx.descricao || '').toLowerCase().trim();
+  const candidates = [bill.descricao, prevDesc]
+    .filter(Boolean)
+    .map((s) => s.toLowerCase().trim());
+
+  return candidates.some((bDesc) => {
+    if (!bDesc) return false;
+    if (txDesc === bDesc) return true;
+    if (bDesc.length >= 5 && txDesc.includes(bDesc.slice(0, 7))) return true;
+    return false;
+  });
+}
+
+/**
+ * Encontra a transação correspondente a uma conta fixa em determinado mês
+ */
+function findMatchingTxForBill(bill, monthId, prevDesc = null) {
+  if (!dbState || !Array.isArray(dbState.transactions)) return null;
+  return dbState.transactions.find(
+    (tx) => tx.mes === monthId && txMatchesRecurringBill(tx, bill, prevDesc)
+  ) || null;
+}
+
+/**
+ * Identifica se uma transação do Extrato é uma conta fixa / recorrente (presente em vários meses ou vinculada a recurringBills)
+ */
+function isFixedBillTransaction(tx) {
+  if (!tx || !dbState) return false;
+  if (tx.parcelaId || (tx.parcelasTotal && tx.parcelasTotal > 1)) return false;
+
+  if (tx.recurringBillId) return true;
+
+  const matchedBill = (dbState.recurringBills || []).find((b) => txMatchesRecurringBill(tx, b));
+  if (matchedBill) return true;
+
+  const normDesc = (tx.descricao || '').toLowerCase().trim();
+  if (!normDesc) return false;
+
+  const sameDescMonths = new Set(
+    (dbState.transactions || [])
+      .filter((t) => t.tipo === tx.tipo && (t.descricao || '').toLowerCase().trim() === normDesc && !t.parcelaId)
+      .map((t) => t.mes)
+  );
+  return sameDescMonths.size >= 2;
+}
+
+/**
+ * Calcula resumo líquido da fatura de um cartão em um mês considerando abatimentos de terceiros
+ */
+function getCardNetSummary(cardId, monthId) {
+  const txs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
+  const cardTxs = txs.filter((tx) => tx.tipo === 'despesa' && tx.formaPagamento === cardId);
+  const deductionTxs = txs.filter(
+    (tx) =>
+      tx.tipo === 'terceiros' &&
+      tx.terceiroModo === 'abater_cartao' &&
+      (tx.terceiroCartaoId === cardId || (!tx.terceiroCartaoId && tx.formaPagamento === cardId))
+  );
+
+  const gross = cardTxs.reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+  const deductions = deductionTxs.reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+  const net = Math.max(0, Math.round((gross - deductions) * 100) / 100);
+
+  return { gross, deductions, net, cardTxs, deductionTxs };
+}
+
+/**
+ * Fonte única de cálculo financeiro mensal (Dashboard, Excel e Assistente IA)
+ */
+function getMonthFinancialTotals(monthId) {
+  const monthTxs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
+  const activeCards = (dbState?.cards || []).filter((c) => c.status === 'ativo');
+  const activeCardIds = new Set(activeCards.map((c) => c.id));
+
+  // Receita base (salários / receitas) + Terceiros marcados para "Somar na Receita Líquida"
+  const receitaBase = monthTxs
+    .filter((tx) => tx.tipo === 'receita')
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const terceirosReceita = monthTxs
+    .filter((tx) => tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita')
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const receitaLiquidaReal = receitaBase + terceirosReceita;
+
+  // Contas Fixas + Variáveis (despesas que não estão em cartão ativo)
+  const contasFixasVariaveis = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  // Cartões Ativos (Bruto, Abatimentos de Terceiros e Líquido)
+  let cartoesBruto = 0;
+  let terceirosAbateCartao = 0;
+  let cartoesAtivosMes = 0;
+
+  activeCards.forEach((c) => {
+    const summary = getCardNetSummary(c.id, monthId);
+    cartoesBruto += summary.gross;
+    terceirosAbateCartao += summary.deductions;
+    cartoesAtivosMes += summary.net;
+  });
+
+  const saldoLivre = receitaLiquidaReal - contasFixasVariaveis - cartoesAtivosMes;
+
+  return {
+    monthTxs,
+    activeCardIds,
+    receitaBase,
+    terceirosReceita,
+    receitaLiquidaReal,
+    contasFixasVariaveis,
+    cartoesBruto,
+    terceirosAbateCartao,
+    cartoesAtivosMes,
+    saldoLivre
+  };
+}
+
+/**
+ * Abre o modal perguntando se deseja replicar alterações de uma conta fixa para todos os meses
+ */
+function openReplicateFixedModal(summaryHtml, monthId, onConfirmCallback) {
+  const modal = document.getElementById('modal-replicate-fixed');
+  const summaryEl = document.getElementById('replicate-fixed-summary');
+  const onlyLabel = document.getElementById('replicate-btn-only-current-label');
+  const fromLabel = document.getElementById('replicate-btn-from-current-label');
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === monthId);
+  const shortLabel = monthObj ? monthObj.short : monthId;
+
+  if (summaryEl) summaryEl.innerHTML = summaryHtml;
+  if (onlyLabel) onlyLabel.textContent = `Aplicar apenas em ${shortLabel}`;
+  if (fromLabel) fromLabel.textContent = `Aplicar de ${shortLabel} em diante`;
+
+  pendingFixedReplicateAction = onConfirmCallback;
+  if (modal) modal.classList.remove('hidden');
+}
+
+window.confirmReplicateFixedScope = function(scope) {
+  const cb = pendingFixedReplicateAction;
+  pendingFixedReplicateAction = null;
+  const modal = document.getElementById('modal-replicate-fixed');
+  if (modal) modal.classList.add('hidden');
+  if (typeof cb === 'function') {
+    cb(scope);
+  }
+};
+
+window.cancelReplicateFixedModal = function() {
+  pendingFixedReplicateAction = null;
+  const modal = document.getElementById('modal-replicate-fixed');
+  if (modal) modal.classList.add('hidden');
+};
 
 
 // ============================================================
@@ -5749,7 +6002,7 @@ function updatePaymentMethodDropdowns() {
  * - 'pendente': pendente com vencimento futuro ou em meses à frente
  */
 function getTransactionStatusInfo(tx) {
-  const isReceita = tx.tipo === 'receita';
+  const isReceita = tx.tipo === 'receita' || (tx.tipo === 'terceiros' && (tx.terceiroModo === 'somar_receita' || tx.terceiroModo === 'abater_cartao'));
   const isPago = tx.status === 'pago' || tx.status === 'recebido';
 
   if (isPago) {
@@ -5762,9 +6015,9 @@ function getTransactionStatusInfo(tx) {
     };
   }
 
-  // Verifica atraso baseado na data de hoje
+  // Verifica atraso baseado na data de vencimento efetiva
   const todayStr = new Date().toISOString().split('T')[0];
-  const txDate = tx.data || (tx.mes ? `${tx.mes}-10` : todayStr);
+  const txDate = getTransactionDueDate(tx);
 
   if (txDate < todayStr) {
     return {
@@ -5852,37 +6105,23 @@ function filterTransactionsByStatus(statusKey) {
 function renderDashboardTab() {
   if (!dbState) return;
 
-  const monthTxs = dbState.transactions.filter((tx) => tx.mes === currentMonth);
+  const totals = getMonthFinancialTotals(currentMonth);
+  const {
+    monthTxs,
+    activeCardIds,
+    terceirosReceita,
+    receitaLiquidaReal,
+    contasFixasVariaveis,
+    terceirosAbateCartao,
+    cartoesAtivosMes,
+    saldoLivre
+  } = totals;
 
   // 1. Banner Cofre de Regularização (Dívidas Congeladas dos Cartões Pausados)
   const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
   const totalCofre = pausedCards.reduce((acc, c) => acc + (parseFloat(c.saldoReferencia) || 0), 0);
   const cofreTotalEl = document.getElementById('kpi-cofre-total');
   if (cofreTotalEl) cofreTotalEl.textContent = formatBRL(totalCofre);
-
-  // 2. Cálculo dos 4 KPIs Principais
-  // KPI 1: Receita Líquida Real (apenas tipo 'receita' e NÃO 'terceiros')
-  const receitaLiquidaReal = monthTxs
-    .filter((tx) => tx.tipo === 'receita')
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  // Mapeamento de cartões ativos
-  const activeCardIds = new Set(
-    dbState.cards.filter((c) => c.status === 'ativo').map((c) => c.id)
-  );
-
-  // KPI 2: Contas Fixas + Variáveis (despesas que NÃO foram pagas em cartão de crédito ativo)
-  const contasFixasVariaveis = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  // KPI 3: Cartões Ativos (Mês) (despesas pagas em cartões ativos no mês)
-  const cartoesAtivosMes = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento))
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  // KPI 4: Saldo Livre do Mês
-  const saldoLivre = receitaLiquidaReal - contasFixasVariaveis - cartoesAtivosMes;
 
   // Inserir valores nos cards
   document.getElementById('kpi-receita-real').textContent = formatBRL(receitaLiquidaReal);
@@ -5893,10 +6132,12 @@ function renderDashboardTab() {
   const recSub = document.getElementById('kpi-receita-subtext');
   if (recSub) {
     const rPago = monthTxs
-      .filter((t) => t.tipo === 'receita' && (t.status === 'pago' || t.status === 'recebido'))
+      .filter((t) => (t.tipo === 'receita' || (t.tipo === 'terceiros' && t.terceiroModo === 'somar_receita')) && (t.status === 'pago' || t.status === 'recebido'))
       .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
     const rPend = Math.max(0, receitaLiquidaReal - rPago);
-    recSub.textContent = `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
+    recSub.textContent = terceirosReceita > 0
+      ? `Recebido: ${formatBRL(rPago)} | +Terc: ${formatBRL(terceirosReceita)}`
+      : `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
   }
 
   const fixSub = document.getElementById('kpi-despesas-subtext');
@@ -5914,7 +6155,9 @@ function renderDashboardTab() {
       .filter((t) => t.tipo === 'despesa' && activeCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
       .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
     const cPend = Math.max(0, cartoesAtivosMes - cPago);
-    cartSub.textContent = `Pago: ${formatBRL(cPago)} | A pagar: ${formatBRL(cPend)}`;
+    cartSub.textContent = terceirosAbateCartao > 0
+      ? `Abatido terceiros: -${formatBRL(terceirosAbateCartao)}`
+      : `Pago: ${formatBRL(cPago)} | A pagar: ${formatBRL(cPend)}`;
   }
 
   const saldoLivreEl = document.getElementById('kpi-saldo-livre');
@@ -6224,7 +6467,7 @@ function renderRecentDashboardTransactions(monthTxs) {
   const container = document.getElementById('dashboard-recent-transactions');
   if (!container) return;
 
-  const sorted = [...monthTxs].sort((a, b) => new Date(b.data || '2026-11-01') - new Date(a.data || '2026-11-01'));
+  const sorted = [...monthTxs].sort((a, b) => new Date(getTransactionDueDate(b)) - new Date(getTransactionDueDate(a)));
   const recent = sorted.slice(0, 5);
 
   if (recent.length === 0) {
@@ -6254,7 +6497,7 @@ function renderRecentDashboardTransactions(monthTxs) {
           <div class="min-w-0">
             <p class="text-xs font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</p>
             <p class="text-[11px] text-slate-400">
-              ${formatDateBr(tx.data)} • <span class="text-slate-600 font-medium">${tx.categoria}</span>
+              ${formatDateBr(getTransactionDueDate(tx))} • <span class="text-slate-600 font-medium">${tx.categoria}</span>
             </p>
           </div>
         </div>
@@ -6293,23 +6536,29 @@ function renderTransactionsTab() {
 
   // Filtros de Tipo e KPIs
   if (typeVal === 'receita') {
-    filtered = filtered.filter((tx) => tx.tipo === 'receita' && tx.categoria !== 'Terceiros / Empréstimos');
+    filtered = filtered.filter((tx) =>
+      (tx.tipo === 'receita' && tx.categoria !== 'Terceiros / Empréstimos') ||
+      (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita')
+    );
   } else if (typeVal === 'contas_fixas') {
     filtered = filtered.filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento) && tx.categoria !== 'Terceiros / Empréstimos');
   } else if (typeVal === 'cartoes_ativos') {
-    filtered = filtered.filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento));
+    filtered = filtered.filter((tx) =>
+      (tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento)) ||
+      (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao' && activeCardIds.has(tx.terceiroCartaoId || tx.formaPagamento))
+    );
   } else if (typeVal === 'despesa') {
     filtered = filtered.filter((tx) => tx.tipo === 'despesa');
   } else if (typeVal === 'terceiros') {
-    filtered = filtered.filter((tx) => tx.tipo === 'terceiros' || tx.categoria.includes('Terceiros') || tx.responsavel === 'Terceiros');
+    filtered = filtered.filter((tx) => tx.tipo === 'terceiros' || (tx.categoria && tx.categoria.includes('Terceiros')) || tx.responsavel === 'Terceiros');
   }
 
   if (catVal !== 'all') {
-    filtered = filtered.filter((tx) => tx.categoria.includes(catVal));
+    filtered = filtered.filter((tx) => (tx.categoria || '').includes(catVal));
   }
 
   if (payVal !== 'all') {
-    filtered = filtered.filter((tx) => tx.formaPagamento === payVal);
+    filtered = filtered.filter((tx) => tx.formaPagamento === payVal || (tx.tipo === 'terceiros' && tx.terceiroCartaoId === payVal));
   }
 
   // Filtro de Status (Pendente, Pago/Recebido, Em Atraso)
@@ -6332,13 +6581,13 @@ function renderTransactionsTab() {
   if (searchVal) {
     filtered = filtered.filter((tx) => 
       tx.descricao.toLowerCase().includes(searchVal) ||
-      tx.categoria.toLowerCase().includes(searchVal) ||
+      (tx.categoria || '').toLowerCase().includes(searchVal) ||
       (tx.responsavel && tx.responsavel.toLowerCase().includes(searchVal))
     );
   }
 
-  // Ordenar por data decrescente
-  filtered.sort((a, b) => new Date(b.data || '2026-11-01') - new Date(a.data || '2026-11-01'));
+  // Ordenar por data de vencimento decrescente
+  filtered.sort((a, b) => new Date(getTransactionDueDate(b)) - new Date(getTransactionDueDate(a)));
 
   // Atualizar Contadores & Botão Limpar Filtros
   const countLabel = document.getElementById('transactions-count-label');
@@ -6352,8 +6601,12 @@ function renderTransactionsTab() {
   }
 
   const subtotal = filtered.reduce((acc, tx) => {
-    if (tx.tipo === 'receita') return acc + parseFloat(tx.valor);
-    if (tx.tipo === 'despesa') return acc - parseFloat(tx.valor);
+    const val = parseFloat(tx.valor) || 0;
+    if (tx.tipo === 'receita') return acc + val;
+    if (tx.tipo === 'despesa') return acc - val;
+    if (tx.tipo === 'terceiros') {
+      if (tx.terceiroModo === 'somar_receita' || tx.terceiroModo === 'abater_cartao') return acc + val;
+    }
     return acc;
   }, 0);
 
@@ -6384,14 +6637,41 @@ function renderTransactionsTab() {
   filtered.forEach((tx) => {
     const isDespesa = tx.tipo === 'despesa';
     const isReceita = tx.tipo === 'receita';
-    const valColor = isReceita ? 'text-emerald-600' : (isDespesa ? 'text-rose-600' : 'text-blue-600');
+    const isTerceiro = tx.tipo === 'terceiros';
+    const valColor = isReceita || (isTerceiro && tx.terceiroModo === 'somar_receita')
+      ? 'text-emerald-600'
+      : (isDespesa ? 'text-rose-600' : (isTerceiro && tx.terceiroModo === 'abater_cartao' ? 'text-indigo-600' : 'text-blue-600'));
     const paymentLabel = formatPaymentMethodName(tx.formaPagamento, cardMap);
     const userEmoji = tx.lancadoPor === 'Victor' ? '🧔' : '👩';
+    const dueDateStr = getTransactionDueDate(tx);
 
     // Badge de parcela se houver
     const installmentBadge = tx.parcelasTotal > 1 
       ? `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-indigo-200">${tx.parcelaAtual}/${tx.parcelasTotal}</span>` 
       : '';
+
+    // Badge de modo de cálculo em Terceiros
+    let terceiroBadge = '';
+    if (isTerceiro) {
+      if (tx.terceiroModo === 'somar_receita') {
+        terceiroBadge = `<span class="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-emerald-200">+ Receita Líquida</span>`;
+      } else if (tx.terceiroModo === 'abater_cartao') {
+        const cName = cardMap[tx.terceiroCartaoId] || 'Cartão';
+        terceiroBadge = `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-indigo-200">Abate ${escapeHTML(cName)}</span>`;
+      } else {
+        terceiroBadge = `<span class="bg-slate-100 text-slate-600 text-[10px] font-semibold px-1.5 py-0.5 rounded ml-1 border border-slate-200">Isolado</span>`;
+      }
+    }
+
+    // Botão interativo de data de vencimento (1 clique para alterar)
+    const dueDateBtnDesktop = `
+      <button type="button" onclick="openQuickDueDateModal('${tx.id}')" 
+        class="group inline-flex items-center gap-1.5 px-2 py-1 rounded-lg font-mono text-xs text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition cursor-pointer"
+        title="Clique para alterar a data de vencimento">
+        <span>${formatDateBr(dueDateStr)}</span>
+        <i class="fa-solid fa-calendar-pen text-[10px] text-slate-400 group-hover:text-emerald-600 transition"></i>
+      </button>
+    `;
 
     // Botão interativo de status
     const statusInfo = getTransactionStatusInfo(tx);
@@ -6407,12 +6687,12 @@ function renderTransactionsTab() {
     // Row Desktop
     tableHtml += `
       <tr class="hover:bg-slate-50 transition">
-        <td class="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">${formatDateBr(tx.data)}</td>
+        <td class="py-2.5 px-3 whitespace-nowrap">${dueDateBtnDesktop}</td>
         <td class="py-3 px-4 whitespace-nowrap">
           ${statusBtn}
         </td>
         <td class="py-3 px-4 font-semibold text-slate-800">
-          ${escapeHTML(tx.descricao)} ${installmentBadge}
+          ${escapeHTML(tx.descricao)} ${installmentBadge} ${terceiroBadge}
         </td>
         <td class="py-3 px-4 text-slate-600 whitespace-nowrap">
           <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-slate-100 font-medium">
@@ -6435,6 +6715,9 @@ function renderTransactionsTab() {
         </td>
         <td class="py-3 px-4 text-center whitespace-nowrap">
           <div class="flex items-center justify-center gap-1.5">
+            <button type="button" onclick="openQuickDueDateModal('${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition flex items-center justify-center" title="Alterar Data de Vencimento">
+              <i class="fa-solid fa-calendar-day text-xs"></i>
+            </button>
             <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition flex items-center justify-center" title="Editar">
               <i class="fa-solid fa-pen text-xs"></i>
             </button>
@@ -6451,12 +6734,16 @@ function renderTransactionsTab() {
       <div class="p-3 bg-white rounded-xl mb-2 border border-slate-100 shadow-sm">
         <div class="flex items-start justify-between gap-2 mb-1.5">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1 flex-wrap">
               <span class="font-bold text-xs text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
               ${installmentBadge}
+              ${terceiroBadge}
             </div>
-            <div class="flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap mt-0.5">
-              <span>${formatDateBr(tx.data)}</span>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap mt-1">
+              <button type="button" onclick="openQuickDueDateModal('${tx.id}')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 font-semibold transition" title="Alterar vencimento">
+                <i class="fa-solid fa-calendar-day text-[10px]"></i>
+                <span>${formatDateBr(dueDateStr)}</span>
+              </button>
               <span>•</span>
               <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria)}</span>
               <span>•</span>
@@ -6478,6 +6765,9 @@ function renderTransactionsTab() {
             <span>Resp: ${tx.responsavel || 'Casa'}</span>
           </div>
           <div class="flex items-center gap-1">
+            <button type="button" onclick="openQuickDueDateModal('${tx.id}')" class="p-1 text-slate-400 hover:text-indigo-600 transition" title="Alterar Vencimento">
+              <i class="fa-solid fa-calendar-day text-[11px]"></i>
+            </button>
             <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="p-1 text-slate-400 hover:text-emerald-600 transition" title="Editar">
               <i class="fa-solid fa-pen text-[11px]"></i>
             </button>
@@ -6493,6 +6783,113 @@ function renderTransactionsTab() {
   if (tbody) tbody.innerHTML = tableHtml;
   if (mobileList) mobileList.innerHTML = mobileHtml;
 }
+
+/**
+ * Abre o modal rápido para alterar a data de vencimento de um lançamento no Extrato
+ */
+window.openQuickDueDateModal = function(txId) {
+  if (!dbState || !dbState.transactions) return;
+  const tx = dbState.transactions.find((t) => t.id === txId);
+  if (!tx) return;
+
+  const modal = document.getElementById('modal-edit-due-date');
+  const idInput = document.getElementById('quick-due-date-tx-id');
+  const descEl = document.getElementById('quick-due-date-desc');
+  const dateInput = document.getElementById('quick-due-date-input');
+  const repWrap = document.getElementById('quick-due-date-replicate-wrapper');
+  const repChk = document.getElementById('quick-due-date-replicate');
+
+  if (idInput) idInput.value = tx.id;
+  if (descEl) descEl.textContent = tx.descricao || 'Lançamento';
+  if (dateInput) dateInput.value = getTransactionDueDate(tx);
+  if (repChk) repChk.checked = false;
+
+  if (repWrap) {
+    if (isFixedBillTransaction(tx)) {
+      repWrap.classList.remove('hidden');
+    } else {
+      repWrap.classList.add('hidden');
+    }
+  }
+
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeQuickDueDateModal = function() {
+  const modal = document.getElementById('modal-edit-due-date');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.handleSaveQuickDueDate = function(e) {
+  e.preventDefault();
+  const txId = document.getElementById('quick-due-date-tx-id')?.value;
+  const newDate = document.getElementById('quick-due-date-input')?.value;
+  const replicateAll = document.getElementById('quick-due-date-replicate')?.checked;
+
+  if (!txId || !newDate) {
+    showToast('Informe uma data de vencimento válida!', 'warning');
+    return;
+  }
+
+  const tx = (dbState?.transactions || []).find((t) => t.id === txId);
+  if (!tx) return;
+
+  const newDay = parseInt(newDate.split('-')[2], 10) || 10;
+  tx.data = newDate;
+  tx.dataVencimento = newDate;
+
+  if (replicateAll) {
+    // Atualiza também o dia de vencimento na conta fixa vinculada e nos demais meses
+    const matchedBill = (dbState.recurringBills || []).find((b) => txMatchesRecurringBill(tx, b));
+    if (matchedBill) {
+      matchedBill.diaVencimento = newDay;
+      if (matchedBill.monthlyOverrides) {
+        Object.keys(matchedBill.monthlyOverrides).forEach((mKey) => {
+          if (matchedBill.monthlyOverrides[mKey]) {
+            matchedBill.monthlyOverrides[mKey].diaVencimento = newDay;
+          }
+        });
+      }
+    }
+
+    const normDesc = (tx.descricao || '').toLowerCase().trim();
+    let updatedCount = 0;
+    dbState.transactions.forEach((other) => {
+      if (other.id === tx.id || other.parcelaId) return;
+      const matchesBill = matchedBill && txMatchesRecurringBill(other, matchedBill);
+      const matchesDesc = other.tipo === tx.tipo && (other.descricao || '').toLowerCase().trim() === normDesc;
+      if (matchesBill || matchesDesc) {
+        const updatedDate = buildDateForMonth(other.mes || currentMonth, newDay);
+        other.data = updatedDate;
+        other.dataVencimento = updatedDate;
+        updatedCount++;
+      }
+    });
+
+    saveDatabase(currentUser);
+    closeQuickDueDateModal();
+    showToast(`Vencimento atualizado para dia ${newDay} em todos os meses (${updatedCount + 1} lançamentos)! 📅`, 'success');
+    return;
+  }
+
+  // Se for conta fixa e editou só este mês, guarda o dia no override do mês atual se existir bill vinculada
+  const matchedBill = (dbState.recurringBills || []).find((b) => txMatchesRecurringBill(tx, b));
+  if (matchedBill && tx.mes) {
+    if (!matchedBill.monthlyOverrides) matchedBill.monthlyOverrides = {};
+    const eff = getEffectiveRecurringBill(matchedBill, tx.mes);
+    matchedBill.monthlyOverrides[tx.mes] = {
+      descricao: eff.descricao,
+      diaVencimento: newDay,
+      valor: eff.valor,
+      categoria: eff.categoria,
+      responsavel: eff.responsavel
+    };
+  }
+
+  saveDatabase(currentUser);
+  closeQuickDueDateModal();
+  showToast(`Data de vencimento alterada para ${formatDateBr(newDate)}! 📅`, 'success');
+};
 
 function formatPaymentMethodName(method, cardMap) {
   if (method === 'pix') return '⚡ Pix';
@@ -6614,20 +7011,15 @@ function renderPaymentsTab() {
   // Lançamentos do mês atual
   const monthTxs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && tx.tipo === 'despesa');
 
-  // Mapeia o status de cada conta fixa para o mês atual
-  const bills = dbState.recurringBills.map((bill) => {
+  // Mapeia o status de cada conta fixa para o mês atual (respeitando ajustes específicos do mês)
+  const bills = dbState.recurringBills.map((rawBill) => {
+    const bill = getEffectiveRecurringBill(rawBill, currentMonth);
     // Procura transação correspondente no mês
-    const paidTx = monthTxs.find((tx) => {
-      if (tx.recurringBillId && tx.recurringBillId === bill.id) return true;
-      const bDesc = (bill.descricao || '').toLowerCase();
-      const txDesc = (tx.descricao || '').toLowerCase();
-      if (bDesc.length >= 5 && txDesc.includes(bDesc.slice(0, 7))) return true;
-      return false;
-    });
+    const paidTx = monthTxs.find((tx) => txMatchesRecurringBill(tx, bill, rawBill.descricao));
 
     const isPaid = !!(paidTx && (paidTx.status === 'pago' || paidTx.status === 'recebido'));
     const paidAmount = (paidTx && isPaid) ? paidTx.valor : bill.valor;
-    const paidDate = (paidTx && isPaid) ? paidTx.data : null;
+    const paidDate = (paidTx && isPaid) ? (paidTx.paidAt || paidTx.data) : null;
 
     return {
       ...bill,
@@ -6795,6 +7187,7 @@ function renderPaymentsTab() {
               <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHTML(b.descricao)}</h4>
               ${dueBadge}
               ${respBadge}
+              ${b.hasMonthlyOverride ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Ajustado neste mês</span>' : ''}
             </div>
             <div class="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
               <span>Vencimento: Dia <strong>${b.diaVencimento}</strong></span>
@@ -6833,8 +7226,9 @@ function renderPaymentsTab() {
  */
 window.openConfirmBillPaymentModal = function(billId) {
   if (!dbState || !dbState.recurringBills) return;
-  const bill = dbState.recurringBills.find((b) => b.id === billId);
-  if (!bill) return;
+  const rawBill = dbState.recurringBills.find((b) => b.id === billId);
+  if (!rawBill) return;
+  const bill = getEffectiveRecurringBill(rawBill, currentMonth);
 
   const modal = document.getElementById('modal-validate-payment');
   const idInput = document.getElementById('val-bill-id');
@@ -6847,7 +7241,7 @@ window.openConfirmBillPaymentModal = function(billId) {
 
   if (idInput) idInput.value = bill.id;
   if (descInput) descInput.value = bill.descricao;
-  if (amountInput) amountInput.value = bill.valor;
+  if (amountInput) amountInput.value = formatInputDecimalBR(bill.valor);
   if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
   if (methodSelect) methodSelect.value = bill.formaPagamento || 'pix';
   if (respSelect) respSelect.value = bill.responsavel || 'Casa';
@@ -6864,71 +7258,92 @@ window.closeValidatePaymentModal = function() {
 };
 
 /**
- * Confirma o pagamento e insere a despesa automaticamente no extrato do mês
+ * Confirma o pagamento e insere ou atualiza a despesa automaticamente no extrato do mês
  */
 window.handleConfirmValidatePayment = function(e) {
   e.preventDefault();
 
   const billId = document.getElementById('val-bill-id').value;
-  const valor = parseFloat(document.getElementById('val-bill-amount').value);
+  const valor = parseDecimalBR(document.getElementById('val-bill-amount').value);
   const data = document.getElementById('val-bill-date').value;
   const formaPagamento = document.getElementById('val-bill-payment-method').value;
   const responsavel = document.getElementById('val-bill-resp').value;
 
   if (!billId || isNaN(valor) || valor <= 0) {
-    showToast('Informe um valor de pagamento válido!', 'warning');
+    showToast('Informe um valor de pagamento válido (ex: 150,75)!', 'warning');
     return;
   }
 
-  const bill = (dbState.recurringBills || []).find((b) => b.id === billId);
+  const rawBill = (dbState.recurringBills || []).find((b) => b.id === billId);
+  const bill = rawBill ? getEffectiveRecurringBill(rawBill, currentMonth) : null;
   const descricao = bill ? bill.descricao : 'Pagamento de Conta';
   const categoria = bill ? bill.categoria : 'Contas de Consumo';
 
-  // Cria a transação no extrato já confirmada como paga
-  const newTx = {
-    id: 'tx_pay_' + Date.now(),
-    tipo: 'despesa',
-    status: 'pago',
-    valor: valor,
-    mes: currentMonth,
-    data: data,
-    descricao: descricao,
-    categoria: categoria,
-    responsavel: responsavel,
-    formaPagamento: formaPagamento,
-    lancadoPor: currentUser,
-    recurringBillId: billId,
-    parcelasTotal: 1,
-    parcelaAtual: 1
-  };
+  // Verifica se já existe lançamento pendente correspondente neste mês para evitar duplicação
+  const existingTx = bill ? findMatchingTxForBill(bill, currentMonth, rawBill?.descricao) : null;
 
-  dbState.transactions.push(newTx);
+  if (existingTx) {
+    existingTx.status = 'pago';
+    existingTx.valor = valor;
+    existingTx.paidAt = data;
+    existingTx.data = data;
+    existingTx.dataVencimento = existingTx.dataVencimento || buildDateForMonth(currentMonth, bill.diaVencimento);
+    existingTx.formaPagamento = formaPagamento;
+    existingTx.responsavel = responsavel;
+    existingTx.recurringBillId = billId;
+    existingTx.lancadoPor = currentUser;
+  } else {
+    // Cria a transação no extrato já confirmada como paga
+    const newTx = {
+      id: 'tx_pay_' + Date.now(),
+      tipo: 'despesa',
+      status: 'pago',
+      valor: valor,
+      mes: currentMonth,
+      data: data,
+      dataVencimento: buildDateForMonth(currentMonth, bill ? bill.diaVencimento : 10),
+      paidAt: data,
+      descricao: descricao,
+      categoria: categoria,
+      responsavel: responsavel,
+      formaPagamento: formaPagamento,
+      lancadoPor: currentUser,
+      recurringBillId: billId,
+      parcelasTotal: 1,
+      parcelaAtual: 1
+    };
+    dbState.transactions.push(newTx);
+  }
+
   saveDatabase(currentUser);
   closeValidatePaymentModal();
 
-  showToast(`Pagamento de "${descricao}" validado e adicionado ao Extrato! 🎉`, 'success');
+  showToast(`Pagamento de "${descricao}" (${formatBRL(valor)}) validado no Extrato! 🎉`, 'success');
 };
 
 /**
  * Desfaz a validação de pagamento e remove o registro do extrato
  */
 window.undoBillPayment = function(billId, txId) {
-  if (!confirm('Deseja desfazer a validação deste pagamento e remover o lançamento do Extrato?')) {
+  if (!confirm('Deseja desfazer a validação deste pagamento?')) {
     return;
   }
 
-  if (txId) {
-    dbState.transactions = dbState.transactions.filter((t) => t.id !== txId);
-  } else {
-    // Procura por recurringBillId no mês atual
-    const idx = dbState.transactions.findIndex((t) => t.mes === currentMonth && t.recurringBillId === billId);
-    if (idx >= 0) {
-      dbState.transactions.splice(idx, 1);
+  const targetTx = txId
+    ? dbState.transactions.find((t) => t.id === txId)
+    : dbState.transactions.find((t) => t.mes === currentMonth && t.recurringBillId === billId);
+
+  if (targetTx) {
+    if (String(targetTx.id).startsWith('tx_pay_')) {
+      dbState.transactions = dbState.transactions.filter((t) => t.id !== targetTx.id);
+    } else {
+      targetTx.status = 'pendente';
+      delete targetTx.paidAt;
     }
   }
 
   saveDatabase(currentUser);
-  showToast('Pagamento desfeito e removido do extrato.', 'info');
+  showToast('Pagamento desfeito com sucesso.', 'info');
 };
 
 /**
@@ -6946,13 +7361,14 @@ window.openRecurringBillModal = function(billIdToEdit = null) {
   const btnDelete = document.getElementById('btn-delete-recurring-bill');
 
   if (billIdToEdit) {
-    const bill = (dbState?.recurringBills || []).find((b) => b.id === billIdToEdit);
+    const rawBill = (dbState?.recurringBills || []).find((b) => b.id === billIdToEdit);
+    const bill = rawBill ? getEffectiveRecurringBill(rawBill, currentMonth) : null;
     if (bill) {
       if (title) title.textContent = 'Editar Conta Fixa Recorrente';
       if (idInput) idInput.value = bill.id;
       if (descInput) descInput.value = bill.descricao;
       if (dayInput) dayInput.value = bill.diaVencimento || 10;
-      if (amountInput) amountInput.value = bill.valor !== undefined ? bill.valor : '';
+      if (amountInput) amountInput.value = bill.valor !== undefined ? formatInputDecimalBR(bill.valor) : '';
       if (catSelect) catSelect.value = bill.categoria || 'Moradia';
       if (respSelect) respSelect.value = bill.responsavel || 'Casa';
       if (btnDelete) btnDelete.classList.remove('hidden');
@@ -6976,6 +7392,119 @@ window.closeRecurringBillModal = function() {
   if (modal) modal.classList.add('hidden');
 };
 
+/**
+ * Aplica alterações de uma conta fixa conforme escopo escolhido (only_current | from_current | all_months)
+ */
+function applyRecurringBillUpdateWithScope(billId, newData, scope) {
+  const idx = (dbState.recurringBills || []).findIndex((b) => b.id === billId);
+  if (idx < 0) return;
+
+  const bill = dbState.recurringBills[idx];
+  const prevDesc = bill.descricao;
+  const prevEffective = getEffectiveRecurringBill(bill, currentMonth);
+
+  if (scope === 'only_current') {
+    if (!bill.monthlyOverrides) bill.monthlyOverrides = {};
+    bill.monthlyOverrides[currentMonth] = {
+      descricao: newData.descricao,
+      diaVencimento: newData.diaVencimento,
+      valor: newData.valor,
+      categoria: newData.categoria,
+      responsavel: newData.responsavel
+    };
+
+    // Atualiza lançamento correspondente apenas no mês atual, se existir
+    const tx = findMatchingTxForBill(bill, currentMonth, prevEffective?.descricao || prevDesc);
+    if (tx) {
+      tx.descricao = newData.descricao;
+      tx.valor = newData.valor;
+      tx.categoria = newData.categoria;
+      tx.responsavel = newData.responsavel;
+      const newDate = buildDateForMonth(currentMonth, newData.diaVencimento);
+      tx.data = newDate;
+      tx.dataVencimento = newDate;
+      tx.recurringBillId = bill.id;
+    }
+
+    saveDatabase(currentUser);
+    closeRecurringBillModal();
+    const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+    showToast(`Conta "${newData.descricao}" atualizada apenas em ${mObj ? mObj.short : currentMonth}!`, 'success');
+    return;
+  }
+
+  if (scope === 'from_current') {
+    // Preserva os meses anteriores a currentMonth com os valores antigos
+    if (!bill.monthlyOverrides) bill.monthlyOverrides = {};
+    MONTHS_LIST.forEach((m) => {
+      if (m.id < currentMonth && !bill.monthlyOverrides[m.id]) {
+        bill.monthlyOverrides[m.id] = {
+          descricao: bill.descricao,
+          diaVencimento: bill.diaVencimento,
+          valor: bill.valor,
+          categoria: bill.categoria,
+          responsavel: bill.responsavel
+        };
+      } else if (m.id >= currentMonth && bill.monthlyOverrides[m.id]) {
+        delete bill.monthlyOverrides[m.id];
+      }
+    });
+
+    dbState.recurringBills[idx] = {
+      ...bill,
+      ...newData
+    };
+
+    // Atualiza lançamentos correspondentes do mês atual em diante
+    let updatedTxs = 0;
+    (dbState.transactions || []).forEach((tx) => {
+      if (tx.mes >= currentMonth && txMatchesRecurringBill(tx, bill, prevDesc)) {
+        tx.descricao = newData.descricao;
+        tx.valor = newData.valor;
+        tx.categoria = newData.categoria;
+        tx.responsavel = newData.responsavel;
+        const newDate = buildDateForMonth(tx.mes, newData.diaVencimento);
+        tx.data = newDate;
+        tx.dataVencimento = newDate;
+        tx.recurringBillId = bill.id;
+        updatedTxs++;
+      }
+    });
+
+    saveDatabase(currentUser);
+    closeRecurringBillModal();
+    const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+    showToast(`Conta "${newData.descricao}" replicada de ${mObj ? mObj.short : currentMonth} em diante (${updatedTxs} meses atualizados)!`, 'success');
+    return;
+  }
+
+  // scope === 'all_months'
+  dbState.recurringBills[idx] = {
+    ...bill,
+    ...newData,
+    monthlyOverrides: {}
+  };
+
+  let updatedTxs = 0;
+  (dbState.transactions || []).forEach((tx) => {
+    if (txMatchesRecurringBill(tx, bill, prevDesc)) {
+      tx.descricao = newData.descricao;
+      tx.valor = newData.valor;
+      tx.categoria = newData.categoria;
+      tx.responsavel = newData.responsavel;
+      const newDate = buildDateForMonth(tx.mes || currentMonth, newData.diaVencimento);
+      tx.data = newDate;
+      tx.dataVencimento = newDate;
+      tx.recurringBillId = bill.id;
+      updatedTxs++;
+    }
+  });
+
+  saveDatabase(currentUser);
+  closeRecurringBillModal();
+  showToast(`Conta fixa "${newData.descricao}" replicada para TODOS os meses (${updatedTxs} lançamentos atualizados)! 🎉`, 'success');
+}
+
 window.handleSaveRecurringBill = function(e) {
   e.preventDefault();
 
@@ -6988,56 +7517,52 @@ window.handleSaveRecurringBill = function(e) {
 
   const descricao = descEl ? descEl.value.trim() : '';
   const diaVencimento = dayEl ? parseInt(dayEl.value || '10', 10) : 10;
-  
-  // Sanitiza valor aceitando tanto vírgula quanto ponto
-  let valor = 0;
-  if (amountEl && amountEl.value !== '') {
-    const sanitized = amountEl.value.toString().replace('R$', '').trim().replace(/\./g, '').replace(',', '.');
-    valor = parseFloat(sanitized);
-  }
+  const valor = amountEl ? parseDecimalBR(amountEl.value) : NaN;
 
   if (!descricao) {
     showToast('Informe o nome ou descrição da conta!', 'warning');
     return;
   }
   if (isNaN(valor) || valor <= 0) {
-    showToast('Informe um valor numérico válido maior que zero!', 'warning');
+    showToast('Informe um valor numérico válido maior que zero (ex: 968,08)!', 'warning');
     return;
   }
 
   if (!dbState.recurringBills) dbState.recurringBills = [];
 
+  const newData = {
+    descricao,
+    diaVencimento,
+    valor,
+    categoria: catEl ? catEl.value : 'Outros',
+    responsavel: respEl ? respEl.value : 'Casa'
+  };
+
   if (id) {
-    const idx = dbState.recurringBills.findIndex((b) => b.id === id);
-    if (idx >= 0) {
-      dbState.recurringBills[idx] = {
-        ...dbState.recurringBills[idx],
-        descricao,
-        diaVencimento,
-        valor,
-        categoria: catEl ? catEl.value : 'Outros',
-        responsavel: respEl ? respEl.value : 'Casa'
-      };
-      showToast(`Conta fixa "${descricao}" atualizada com sucesso!`, 'success');
-    }
-  } else {
-    const newBill = {
-      id: 'rec_' + Date.now(),
-      descricao,
-      diaVencimento,
-      valor,
-      categoria: catEl ? catEl.value : 'Outros',
-      responsavel: respEl ? respEl.value : 'Casa',
-      formaPagamento: 'pix',
-      ativo: true
-    };
-    dbState.recurringBills.push(newBill);
-    showToast(`Conta fixa "${descricao}" cadastrada com sucesso! 🎉`, 'success');
+    const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+    const monthLabel = mObj ? mObj.label : currentMonth;
+    const summaryHtml = `
+      Você alterou a conta fixa <strong>${escapeHTML(descricao)}</strong> para
+      <strong>${formatBRL(valor)}</strong> (vencimento dia <strong>${diaVencimento}</strong>).<br>
+      <span class="text-slate-500 mt-1 block">Deseja replicar essas alterações para todos os meses ou manter apenas em <strong>${monthLabel}</strong>?</span>
+    `;
+    openReplicateFixedModal(summaryHtml, currentMonth, (scope) => {
+      applyRecurringBillUpdateWithScope(id, newData, scope);
+    });
+    return;
   }
 
+  const newBill = {
+    id: 'rec_' + Date.now(),
+    ...newData,
+    formaPagamento: 'pix',
+    ativo: true,
+    monthlyOverrides: {}
+  };
+  dbState.recurringBills.push(newBill);
   saveDatabase(currentUser);
   closeRecurringBillModal();
-  renderPaymentsTab();
+  showToast(`Conta fixa "${descricao}" (${formatBRL(valor)}) cadastrada com sucesso! 🎉`, 'success');
 };
 
 /**
@@ -7075,17 +7600,17 @@ function renderCardsTab() {
   const activeCards = cards.filter((c) => c.status === 'ativo');
   const pausedCards = cards.filter((c) => c.status === 'pausado');
 
-  // Prepara dados dos cartões ativos no mês selecionado
+  // Prepara dados dos cartões ativos no mês selecionado (com abatimentos de terceiros)
   const activeCardsWithData = activeCards.map((c) => {
-    const cardTxs = dbState.transactions.filter(
-      (tx) => tx.mes === currentMonth && tx.formaPagamento === c.id && tx.tipo === 'despesa'
-    );
-    const invoiceTotal = cardTxs.reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    const summary = getCardNetSummary(c.id, currentMonth);
     return {
       ...c,
-      cardTxs,
-      invoiceTotal,
-      purchaseCount: cardTxs.length
+      cardTxs: summary.cardTxs,
+      deductionTxs: summary.deductionTxs,
+      invoiceGross: summary.gross,
+      invoiceDeductions: summary.deductions,
+      invoiceTotal: summary.net,
+      purchaseCount: summary.cardTxs.length
     };
   });
 
@@ -7231,9 +7756,9 @@ function renderCardsTab() {
           catPills = `<span class="text-xs text-slate-400 italic">Nenhuma compra discriminada neste mês</span>`;
         }
 
-        // Monta itens do extrato de compras do cartão
+        // Monta itens do extrato de compras do cartão + abatimentos de terceiros
         let purchasesListHtml = '';
-        if (c.cardTxs.length === 0) {
+        if (c.cardTxs.length === 0 && (!c.deductionTxs || c.deductionTxs.length === 0)) {
           purchasesListHtml = `
             <div class="py-4 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
               Nenhuma compra lançada neste cartão para o mês de ${currentMonth}.
@@ -7254,7 +7779,7 @@ function renderCardsTab() {
                     ${installmentTag}
                   </div>
                   <div class="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 flex-wrap">
-                    <span>${formatDateBr(tx.data)}</span>
+                    <span>${formatDateBr(getTransactionDueDate(tx))}</span>
                     <span>•</span>
                     <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria || 'Cartão de Crédito')}</span>
                     <span>•</span>
@@ -7274,12 +7799,54 @@ function renderCardsTab() {
               </div>
             `;
           });
+
+          // Abatimentos de Terceiros aplicados neste cartão
+          (c.deductionTxs || []).forEach((dTx) => {
+            purchasesListHtml += `
+              <div class="p-2.5 bg-indigo-50/70 rounded-xl border border-indigo-200/80 transition flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">ABATIMENTO TERCEIRO</span>
+                    <span class="font-bold text-indigo-950 truncate">${escapeHTML(dTx.descricao)}</span>
+                  </div>
+                  <div class="text-[10px] text-indigo-700/80 mt-0.5">
+                    ${formatDateBr(getTransactionDueDate(dTx))} • Descontado desta fatura
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                  <span class="font-bold font-mono text-emerald-700">- ${formatBRL(dTx.valor)}</span>
+                  <button type="button" onclick="openTransactionModal(null, '${dTx.id}')" class="w-6 h-6 rounded-lg text-indigo-500 hover:text-indigo-800 hover:bg-indigo-100 transition flex items-center justify-center" title="Editar abatimento">
+                    <i class="fa-solid fa-pen text-[10px]"></i>
+                  </button>
+                  <button type="button" onclick="confirmDeleteTransaction('${dTx.id}')" class="w-6 h-6 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir abatimento">
+                    <i class="fa-solid fa-trash text-[10px]"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          });
         }
+
+        // Badge de Fechamento & Vencimento do Cartão
+        const hasCycleDates = c.diaFechamento || c.diaVencimento;
+        const cycleBadgeHtml = hasCycleDates
+          ? `<div class="flex items-center gap-2 flex-wrap mt-2 text-[11px] font-semibold">
+              ${c.diaFechamento ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/15 border border-white/20 text-white/95"><i class="fa-solid fa-calendar-xmark text-[10px] opacity-80"></i> Fecha dia ${c.diaFechamento}</span>` : ''}
+              ${c.diaVencimento ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/15 border border-white/20 text-white/95"><i class="fa-solid fa-calendar-day text-[10px] opacity-80"></i> Vence dia ${c.diaVencimento}</span>` : ''}
+            </div>`
+          : `<button type="button" onclick="openCardModal('${c.id}')" class="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-[10px] text-white/80 transition">
+              <i class="fa-solid fa-calendar-plus text-[9px]"></i> Definir fechamento e vencimento
+            </button>`;
+
+        // Info de Abatimento de Terceiros no Cartão
+        const deductionInfoHtml = c.invoiceDeductions > 0
+          ? `<p class="text-[10px] text-emerald-300 font-semibold mt-1">Bruto: ${formatBRL(c.invoiceGross)} • Abatido terceiros: -${formatBRL(c.invoiceDeductions)}</p>`
+          : '';
 
         html += `
           <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between">
             <!-- Cabeçalho do Cartão Visual -->
-            <div class="p-5 text-white flex flex-col justify-between min-h-[180px]" style="background: linear-gradient(135deg, ${c.cor || '#0f172a'} 0%, #0f172a 100%);">
+            <div class="p-5 text-white flex flex-col justify-between min-h-[195px]" style="background: linear-gradient(135deg, ${c.cor || '#0f172a'} 0%, #0f172a 100%);">
               <div>
                 <div class="flex items-start justify-between">
                   <div>
@@ -7291,13 +7858,14 @@ function renderCardsTab() {
                   </button>
                 </div>
                 <!-- Chip EMV Simulado -->
-                <div class="card-chip mt-3 mb-2"></div>
+                <div class="card-chip mt-3 mb-1"></div>
+                ${cycleBadgeHtml}
               </div>
 
-              <div class="pt-2">
+              <div class="pt-3">
                 <div class="flex justify-between items-end">
                   <div>
-                    <p class="text-[10px] opacity-75 uppercase font-medium">Fatura (${currentMonth})</p>
+                    <p class="text-[10px] opacity-75 uppercase font-medium">Fatura ${c.invoiceDeductions > 0 ? 'Líquida ' : ''}(${currentMonth})</p>
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <p class="text-base sm:text-lg font-bold font-display">${formatBRL(c.invoiceTotal)}</p>
                       <button type="button" onclick="openCardPurchaseModal('${c.id}')" class="px-2 py-0.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1 shadow-sm" title="Adicionar compra neste cartão">
@@ -7309,6 +7877,7 @@ function renderCardsTab() {
                         <span>Ajustar</span>
                       </button>
                     </div>
+                    ${deductionInfoHtml}
                   </div>
                   <div class="text-right">
                     <p class="text-[10px] opacity-75 uppercase font-medium">Titular</p>
@@ -7408,6 +7977,12 @@ window.toggleCardDrawer = function(cardId) {
                   ${invoiceTotal > 0 ? `<span class="text-xs text-amber-800 font-semibold bg-amber-100/80 px-2 py-0.5 rounded-md">Mês ${currentMonth}: ${formatBRL(invoiceTotal)}</span>` : ''}
                 </div>
                 <p class="text-[11px] text-amber-700 mt-1 italic">${escapeHTML(c.obs || 'Pausado para estabilização')}</p>
+                ${(c.diaFechamento || c.diaVencimento) ? `
+                  <div class="flex items-center gap-2 mt-1.5 text-[10px] font-semibold text-amber-900">
+                    ${c.diaFechamento ? `<span class="px-2 py-0.5 rounded bg-amber-100 border border-amber-200">Fecha dia ${c.diaFechamento}</span>` : ''}
+                    ${c.diaVencimento ? `<span class="px-2 py-0.5 rounded bg-amber-100 border border-amber-200">Vence dia ${c.diaVencimento}</span>` : ''}
+                  </div>
+                ` : ''}
               </div>
             </div>
 
@@ -7476,9 +8051,7 @@ function renderProjectionTable(allCards) {
     `;
 
     projectedMonths.forEach((m) => {
-      const total = dbState.transactions
-        .filter((tx) => tx.mes === m.id && tx.formaPagamento === c.id && tx.tipo === 'despesa')
-        .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+      const total = getCardNetSummary(c.id, m.id).net;
 
       if (!isPaused) {
         monthSums[m.id] = (monthSums[m.id] || 0) + total;
@@ -7661,8 +8234,52 @@ window.openCardPurchaseModal = function(preferredCardId = null) {
     monthSelect.value = currentMonth;
   }
 
-  updateCardPurchasePreview();
+  onCardPurchaseDateOrCardChange();
   modal.classList.remove('hidden');
+};
+
+/**
+ * Atualiza sugestão de mês da fatura e exibe fechamento/vencimento do cartão selecionado
+ */
+window.onCardPurchaseDateOrCardChange = function() {
+  const cardId = document.getElementById('card-purchase-card')?.value;
+  const purchaseDate = document.getElementById('card-purchase-date')?.value;
+  const monthSelect = document.getElementById('card-purchase-start-month');
+  const hintEl = document.getElementById('card-purchase-cycle-hint');
+  const card = (dbState?.cards || []).find((c) => c.id === cardId);
+
+  if (hintEl) {
+    if (card && (card.diaFechamento || card.diaVencimento)) {
+      const parts = [];
+      if (card.diaFechamento) parts.push(`Fechamento: dia ${card.diaFechamento}`);
+      if (card.diaVencimento) parts.push(`Vencimento: dia ${card.diaVencimento}`);
+      let cycleMsg = parts.join(' • ');
+
+      if (card.diaFechamento && purchaseDate && purchaseDate.includes('-')) {
+        const [pYear, pMonth, pDayStr] = purchaseDate.split('-');
+        const pDay = parseInt(pDayStr, 10);
+        const baseMonth = `${pYear}-${pMonth}`;
+        const suggestedMonth = pDay >= card.diaFechamento ? getNextMonthString(baseMonth, 1) : baseMonth;
+        if (monthSelect) {
+          const hasOption = Array.from(monthSelect.options).some((o) => o.value === suggestedMonth);
+          if (hasOption) {
+            monthSelect.value = suggestedMonth;
+          }
+        }
+        const mObj = getMonthById(suggestedMonth);
+        if (pDay >= card.diaFechamento) {
+          cycleMsg += ` (compra após fechamento → fatura de ${mObj ? mObj.short : suggestedMonth})`;
+        }
+      }
+
+      hintEl.textContent = cycleMsg;
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.classList.add('hidden');
+    }
+  }
+
+  updateCardPurchasePreview();
 };
 
 /**
@@ -7794,8 +8411,10 @@ window.handleSaveCardPurchase = function(e) {
   const purchaseGroupId = 'compra_card_' + Date.now();
 
   // Adiciona cada parcela aos meses correspondentes a partir do mês inicial
+  const dueDay = card && card.diaVencimento ? card.diaVencimento : 10;
   for (let i = 0; i < parcelas; i++) {
     const targetMonth = getNextMonthString(startMonth, i);
+    const dueDateStr = buildDateForMonth(targetMonth, dueDay);
     const pTx = {
       id: `tx_card_${Date.now()}_${i + 1}`,
       tipo: 'despesa',
@@ -7803,6 +8422,7 @@ window.handleSaveCardPurchase = function(e) {
       valor: valorParcela,
       mes: targetMonth,
       data: dataCompra,
+      dataVencimento: dueDateStr,
       descricao: parcelas > 1 ? `${descricao} (${i + 1}/${parcelas})` : descricao,
       categoria: categoria,
       responsavel: responsavel,
@@ -7959,14 +8579,17 @@ function handleSaveManualInvoice(e) {
 
       // Se o novo valor for maior que zero, adiciona o lançamento manual exato
       if (newVal > 0) {
+        const dueDate = buildDateForMonth(targetMonth, card.diaVencimento || 10);
         dbState.transactions.push({
           id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${i}`,
           tipo: 'despesa',
+          status: 'pendente',
           valor: newVal,
           mes: targetMonth,
-          data: `${targetMonth}-10`,
+          data: dueDate,
+          dataVencimento: dueDate,
           descricao: `Fatura ${card.nome}`,
-          categoria: 'Outros',
+          categoria: 'Cartão de Crédito',
           formaPagamento: cardId,
           responsavel: card.titular,
           lancadoPor: currentUser,
@@ -8003,14 +8626,17 @@ function saveAllMonthsGridInvoices() {
     );
 
     if (val > 0) {
+      const dueDate = buildDateForMonth(targetMonth, card.diaVencimento || 10);
       dbState.transactions.push({
         id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
         tipo: 'despesa',
+        status: 'pendente',
         valor: val,
         mes: targetMonth,
-        data: `${targetMonth}-10`,
+        data: dueDate,
+        dataVencimento: dueDate,
         descricao: `Fatura ${card.nome}`,
-        categoria: 'Outros',
+        categoria: 'Cartão de Crédito',
         formaPagamento: cardId,
         responsavel: card.titular,
         lancadoPor: currentUser,
@@ -8033,29 +8659,56 @@ function saveAllMonthsGridInvoices() {
 function renderThirdPartyTab() {
   if (!dbState) return;
 
+  const cardMap = {};
+  (dbState.cards || []).forEach((c) => { cardMap[c.id] = c.nome; });
+  const cardIdSet = new Set(Object.keys(cardMap));
+
   const thirdPartyTxs = dbState.transactions.filter(
-    (tx) => tx.mes === currentMonth && (tx.tipo === 'terceiros' || tx.categoria.includes('Terceiros') || tx.responsavel === 'Terceiros')
+    (tx) =>
+      tx.mes === currentMonth &&
+      (tx.tipo === 'terceiros' || (tx.categoria && tx.categoria.includes('Terceiros')) || tx.responsavel === 'Terceiros')
   );
 
-  // Mapeamento de receitas x despesas de terceiros
-  let receivables = 0;
-  let payables = 0;
+  // Novo cálculo de Terceiros:
+  // 1) somaReceita: lançamentos que somam na Receita Líquida Real
+  // 2) abatidoCartao: lançamentos que abatem compra no cartão de terceiro
+  // 3) comprasTerceiros: compras/despesas feitas para terceiros (cartão ou dinheiro)
+  let somaReceita = 0;
+  let abatidoCartao = 0;
+  let comprasTerceiros = 0;
 
   thirdPartyTxs.forEach((tx) => {
     const val = parseFloat(tx.valor) || 0;
-    // Se for receita de terceiros (a receber)
-    if (tx.tipo === 'receita') {
-      receivables += val;
-    } else {
-      payables += val;
+    if (tx.tipo === 'terceiros') {
+      if (tx.terceiroModo === 'somar_receita') {
+        somaReceita += val;
+      } else if (tx.terceiroModo === 'abater_cartao') {
+        abatidoCartao += val;
+      } else {
+        comprasTerceiros += val;
+      }
+    } else if (tx.tipo === 'receita') {
+      somaReceita += val;
+    } else if (tx.tipo === 'despesa') {
+      comprasTerceiros += val;
     }
   });
 
-  const net = receivables - payables;
+  const saldoPendente = Math.max(0, comprasTerceiros - abatidoCartao);
 
-  document.getElementById('thirdparty-receivables').textContent = formatBRL(receivables);
-  document.getElementById('thirdparty-payables').textContent = formatBRL(payables);
-  document.getElementById('thirdparty-net').textContent = formatBRL(net);
+  const recEl = document.getElementById('thirdparty-receivables');
+  const offEl = document.getElementById('thirdparty-card-offsets');
+  const payEl = document.getElementById('thirdparty-payables');
+  const netEl = document.getElementById('thirdparty-net');
+
+  if (recEl) recEl.textContent = formatBRL(somaReceita);
+  if (offEl) offEl.textContent = formatBRL(abatidoCartao);
+  if (payEl) payEl.textContent = formatBRL(comprasTerceiros);
+  if (netEl) {
+    netEl.textContent = comprasTerceiros > 0
+      ? `Falta abater de terceiros: ${formatBRL(saldoPendente)}`
+      : `Total creditado (Receita + Abat.): ${formatBRL(somaReceita + abatidoCartao)}`;
+  }
 
   const container = document.getElementById('thirdparty-transactions-list');
   if (!container) return;
@@ -8069,20 +8722,67 @@ function renderThirdPartyTab() {
     return;
   }
 
+  // Mapa de compras para exibir referência de abatimento
+  const txById = {};
+  (dbState.transactions || []).forEach((t) => { txById[t.id] = t; });
+
   let html = '';
   thirdPartyTxs.forEach((tx) => {
     const userEmoji = tx.lancadoPor === 'Victor' ? '🧔' : '👩';
+    const isCardPurchaseForThird = tx.tipo === 'despesa' && cardIdSet.has(tx.formaPagamento);
+
+    let modeBadge = '';
+    let valueClass = 'text-blue-700';
+    let valuePrefix = '';
+
+    if (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita') {
+      modeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><i class="fa-solid fa-plus-circle text-[9px]"></i> Soma na Receita Líquida</span>`;
+      valueClass = 'text-emerald-600';
+      valuePrefix = '+';
+    } else if (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao') {
+      const targetCardName = cardMap[tx.terceiroCartaoId] || cardMap[tx.formaPagamento] || 'Cartão';
+      const linkedTx = tx.terceiroCompraId ? txById[tx.terceiroCompraId] : null;
+      const linkedSuffix = linkedTx ? ` (${escapeHTML(linkedTx.descricao)})` : '';
+      modeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"><i class="fa-solid fa-credit-card text-[9px]"></i> Abate ${escapeHTML(targetCardName)}${linkedSuffix}</span>`;
+      valueClass = 'text-indigo-600';
+      valuePrefix = '-';
+    } else if (isCardPurchaseForThird) {
+      const cName = cardMap[tx.formaPagamento] || 'Cartão';
+      modeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-bag-shopping text-[9px]"></i> Compra no ${escapeHTML(cName)}</span>`;
+      valueClass = 'text-rose-600';
+    } else if (tx.tipo === 'receita') {
+      modeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Receita</span>`;
+      valueClass = 'text-emerald-600';
+      valuePrefix = '+';
+    } else {
+      modeBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Controle Isolado</span>`;
+    }
+
+    const offsetQuickBtn = isCardPurchaseForThird
+      ? `<button type="button" onclick="openOffsetThirdPartyPurchase('${tx.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] transition flex items-center gap-1" title="Registrar abatimento desta compra no cartão">
+          <i class="fa-solid fa-minus-circle text-[10px]"></i>
+          <span>Abater</span>
+        </button>`
+      : '';
+
     html += `
-      <div class="py-3 px-2 flex items-center justify-between hover:bg-slate-50 transition rounded-xl">
+      <div class="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50 transition rounded-xl">
         <div class="min-w-0">
-          <p class="text-xs font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</p>
-          <p class="text-[11px] text-slate-400">
-            ${formatDateBr(tx.data)} • Lançado por ${userEmoji} ${tx.lancadoPor}
+          <div class="flex items-center gap-2 flex-wrap">
+            <p class="text-xs font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</p>
+            ${modeBadge}
+          </div>
+          <p class="text-[11px] text-slate-400 mt-0.5">
+            Venc.: ${formatDateBr(getTransactionDueDate(tx))} • Lançado por ${userEmoji} ${tx.lancadoPor}
           </p>
         </div>
-        <div class="flex items-center gap-3 flex-shrink-0 ml-3">
-          <span class="text-xs font-bold text-blue-700">${formatBRL(tx.valor)}</span>
-          <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="text-slate-400 hover:text-rose-600 transition" title="Excluir">
+        <div class="flex items-center justify-end gap-2 flex-shrink-0">
+          ${offsetQuickBtn}
+          <span class="text-xs font-bold ${valueClass} font-mono">${valuePrefix}${formatBRL(tx.valor)}</span>
+          <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition flex items-center justify-center" title="Editar">
+            <i class="fa-solid fa-pen text-xs"></i>
+          </button>
+          <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir">
             <i class="fa-solid fa-trash text-xs"></i>
           </button>
         </div>
@@ -8092,10 +8792,169 @@ function renderThirdPartyTab() {
   container.innerHTML = html;
 }
 
+/**
+ * Abre o modal de Terceiros já pré-configurado para abater uma compra específica no cartão
+ */
+window.openOffsetThirdPartyPurchase = function(purchaseTxId) {
+  const tx = (dbState?.transactions || []).find((t) => t.id === purchaseTxId);
+  if (!tx) return;
+
+  openTransactionModal('terceiros', null, {
+    tipo: 'terceiros',
+    terceiroModo: 'abater_cartao',
+    terceiroCartaoId: tx.formaPagamento,
+    terceiroCompraId: tx.id,
+    valor: tx.valor,
+    descricao: `Abatimento: ${tx.descricao}`,
+    mes: tx.mes || currentMonth,
+    data: getTransactionDueDate(tx),
+    categoria: 'Terceiros / Empréstimos',
+    responsavel: 'Terceiros',
+    formaPagamento: 'pix',
+    status: 'pago'
+  });
+};
+
 
 // ============================================================
 // 10. MODAL: NOVO / EDITAR LANÇAMENTO & PARCELAMENTO AUTOMÁTICO
 // ============================================================
+
+function populateTerceiroCardOptions(selectedCardId = null, selectedCompraId = null) {
+  const cardSelect = document.getElementById('tx-terceiro-cartao');
+  const compraSelect = document.getElementById('tx-terceiro-compra');
+  const targetMonth = document.getElementById('tx-mes')?.value || currentMonth;
+
+  const cards = dbState?.cards || [];
+  const activeCards = cards.filter((c) => c.status === 'ativo');
+  const pausedCards = cards.filter((c) => c.status === 'pausado');
+  const cardMap = {};
+  cards.forEach((c) => { cardMap[c.id] = c.nome; });
+
+  if (cardSelect) {
+    let cardHtml = '';
+    if (activeCards.length > 0) {
+      cardHtml += `<optgroup label="Cartões Ativos">`;
+      activeCards.forEach((c) => {
+        cardHtml += `<option value="${c.id}">💳 ${escapeHTML(c.nome)} (${escapeHTML(c.titular)})</option>`;
+      });
+      cardHtml += `</optgroup>`;
+    }
+    if (pausedCards.length > 0) {
+      cardHtml += `<optgroup label="Cartões no Cofre (Pausados)">`;
+      pausedCards.forEach((c) => {
+        cardHtml += `<option value="${c.id}">🔒 ${escapeHTML(c.nome)} (${escapeHTML(c.titular)})</option>`;
+      });
+      cardHtml += `</optgroup>`;
+    }
+    cardSelect.innerHTML = cardHtml;
+    if (selectedCardId && cardMap[selectedCardId]) {
+      cardSelect.value = selectedCardId;
+    } else if (activeCards.length > 0) {
+      cardSelect.value = activeCards[0].id;
+    }
+  }
+
+  if (compraSelect) {
+    const cardIds = new Set(cards.map((c) => c.id));
+    const monthCardExpenses = (dbState?.transactions || []).filter(
+      (tx) => tx.mes === targetMonth && tx.tipo === 'despesa' && cardIds.has(tx.formaPagamento)
+    );
+    const thirdPartyCardExpenses = monthCardExpenses.filter(
+      (tx) => tx.responsavel === 'Terceiros' || (tx.categoria && tx.categoria.includes('Terceiros'))
+    );
+    const otherCardExpenses = monthCardExpenses.filter(
+      (tx) => !(tx.responsavel === 'Terceiros' || (tx.categoria && tx.categoria.includes('Terceiros')))
+    );
+
+    let compHtml = `<option value="">Abater diretamente da fatura geral do cartão</option>`;
+    if (thirdPartyCardExpenses.length > 0) {
+      compHtml += `<optgroup label="🤝 Compras de Terceiros no Cartão (${targetMonth})">`;
+      thirdPartyCardExpenses.forEach((tx) => {
+        compHtml += `<option value="${tx.id}" data-card="${tx.formaPagamento}" data-valor="${tx.valor}" data-desc="${escapeHTML(tx.descricao)}">${escapeHTML(tx.descricao)} — ${formatBRL(tx.valor)} (${escapeHTML(cardMap[tx.formaPagamento] || 'Cartão')})</option>`;
+      });
+      compHtml += `</optgroup>`;
+    }
+    if (otherCardExpenses.length > 0) {
+      compHtml += `<optgroup label="💳 Outras Compras no Cartão (${targetMonth})">`;
+      otherCardExpenses.forEach((tx) => {
+        compHtml += `<option value="${tx.id}" data-card="${tx.formaPagamento}" data-valor="${tx.valor}" data-desc="${escapeHTML(tx.descricao)}">${escapeHTML(tx.descricao)} — ${formatBRL(tx.valor)} (${escapeHTML(cardMap[tx.formaPagamento] || 'Cartão')})</option>`;
+      });
+      compHtml += `</optgroup>`;
+    }
+    compraSelect.innerHTML = compHtml;
+    if (selectedCompraId) {
+      compraSelect.value = selectedCompraId;
+    }
+  }
+}
+
+window.onTxTerceiroModoChange = function() {
+  const modo = document.querySelector('input[name="tx-terceiro-modo"]:checked')?.value || 'somar_receita';
+  const cardGroup = document.getElementById('tx-terceiro-card-group');
+  const hintEl = document.getElementById('tx-terceiro-modo-hint');
+
+  if (modo === 'abater_cartao') {
+    if (cardGroup) cardGroup.classList.remove('hidden');
+    if (hintEl) {
+      hintEl.innerHTML = 'O valor será <strong>abatido da fatura do cartão escolhido</strong> (ex: reembolso de compra feita para terceiro), sem inflar a Receita Líquida.';
+    }
+    populateTerceiroCardOptions(
+      document.getElementById('tx-terceiro-cartao')?.value,
+      document.getElementById('tx-terceiro-compra')?.value
+    );
+  } else if (modo === 'somar_receita') {
+    if (cardGroup) cardGroup.classList.add('hidden');
+    if (hintEl) {
+      hintEl.innerHTML = 'O valor será <strong>somado diretamente na Receita Líquida Real</strong> e aumentará o Saldo Livre do mês.';
+    }
+  } else {
+    if (cardGroup) cardGroup.classList.add('hidden');
+    if (hintEl) {
+      hintEl.innerHTML = 'Mantido apenas para <strong>controle isolado</strong> na aba Terceiros, sem alterar Receita Líquida ou Cartões.';
+    }
+  }
+};
+
+window.onTxTerceiroCompraChange = function() {
+  const compraSelect = document.getElementById('tx-terceiro-compra');
+  const cardSelect = document.getElementById('tx-terceiro-cartao');
+  const valorInput = document.getElementById('tx-valor');
+  const descInput = document.getElementById('tx-descricao');
+  if (!compraSelect) return;
+
+  const opt = compraSelect.options[compraSelect.selectedIndex];
+  if (opt && opt.value) {
+    const cId = opt.getAttribute('data-card');
+    const cVal = opt.getAttribute('data-valor');
+    const cDesc = opt.getAttribute('data-desc');
+    if (cId && cardSelect) cardSelect.value = cId;
+    if (cVal && valorInput && !valorInput.value.trim()) {
+      valorInput.value = formatInputDecimalBR(cVal);
+      updateInstallmentPreview();
+    }
+    if (cDesc && descInput && !descInput.value.trim()) {
+      descInput.value = `Abatimento: ${cDesc}`;
+    }
+  }
+};
+
+window.onTxMonthChange = function() {
+  const mesSelect = document.getElementById('tx-mes');
+  const dataInput = document.getElementById('tx-data');
+  const txId = document.getElementById('tx-id')?.value;
+  if (mesSelect && dataInput && !txId) {
+    const currentDay = dataInput.value && dataInput.value.includes('-')
+      ? parseInt(dataInput.value.split('-')[2], 10)
+      : new Date().getDate();
+    dataInput.value = buildDateForMonth(mesSelect.value, currentDay);
+  }
+  const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value;
+  if (tipo === 'terceiros') {
+    populateTerceiroCardOptions(document.getElementById('tx-terceiro-cartao')?.value);
+  }
+  updateInstallmentPreview();
+};
 
 function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = null) {
   const modal = document.getElementById('modal-transaction');
@@ -8104,17 +8963,26 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
   form.reset();
 
   document.getElementById('tx-id').value = '';
-  document.getElementById('tx-mes').value = (prefill && prefill.mes) ? prefill.mes : currentMonth;
+  const targetMonth = (prefill && prefill.mes) ? prefill.mes : currentMonth;
+  document.getElementById('tx-mes').value = targetMonth;
   document.getElementById('tx-parcelas').value = (prefill && prefill.parcelas) ? prefill.parcelas : '1';
-  updateInstallmentPreview();
+
+  const today = new Date();
+  const todayMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const defaultDueDate = (prefill && prefill.data)
+    ? prefill.data
+    : (targetMonth === todayMonth ? today.toISOString().split('T')[0] : buildDateForMonth(targetMonth, 10));
+  const dataInput = document.getElementById('tx-data');
+  if (dataInput) dataInput.value = defaultDueDate;
 
   if (txIdToEdit) {
     title.textContent = 'Editar Lançamento';
     const tx = dbState.transactions.find((t) => t.id === txIdToEdit);
     if (tx) {
       document.getElementById('tx-id').value = tx.id;
-      document.getElementById('tx-valor').value = tx.valor;
+      document.getElementById('tx-valor').value = formatInputDecimalBR(tx.valor);
       document.getElementById('tx-mes').value = tx.mes || currentMonth;
+      if (dataInput) dataInput.value = getTransactionDueDate(tx);
       document.getElementById('tx-descricao').value = tx.descricao;
       document.getElementById('tx-categoria').value = tx.categoria;
       document.getElementById('tx-responsavel').value = tx.responsavel || 'Casa';
@@ -8122,6 +8990,15 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
 
       const radios = form.querySelectorAll('input[name="tx-tipo"]');
       radios.forEach((r) => { if (r.value === tx.tipo) r.checked = true; });
+      onTxTypeChange(tx.tipo, true);
+
+      if (tx.tipo === 'terceiros') {
+        const modo = tx.terceiroModo || 'neutro';
+        const modoRadios = form.querySelectorAll('input[name="tx-terceiro-modo"]');
+        modoRadios.forEach((r) => { if (r.value === modo) r.checked = true; });
+        populateTerceiroCardOptions(tx.terceiroCartaoId, tx.terceiroCompraId);
+        onTxTerceiroModoChange();
+      }
 
       const statusRadios = form.querySelectorAll('input[name="tx-status"]');
       const currentStatus = tx.status || 'pendente';
@@ -8132,19 +9009,26 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
     }
   } else {
     title.textContent = 'Novo Lançamento';
-    document.getElementById('tx-installment-group').classList.remove('hidden');
 
     const effectiveType = (prefill && prefill.tipo) ? prefill.tipo : (defaultType || 'despesa');
     const radios = form.querySelectorAll('input[name="tx-tipo"]');
     radios.forEach((r) => { if (r.value === effectiveType) r.checked = true; });
-    onTxTypeChange(effectiveType);
+    onTxTypeChange(effectiveType, false);
+
+    if (effectiveType === 'terceiros') {
+      const preModo = (prefill && prefill.terceiroModo) ? prefill.terceiroModo : 'somar_receita';
+      const modoRadios = form.querySelectorAll('input[name="tx-terceiro-modo"]');
+      modoRadios.forEach((r) => { if (r.value === preModo) r.checked = true; });
+      populateTerceiroCardOptions(prefill?.terceiroCartaoId || null, prefill?.terceiroCompraId || null);
+      onTxTerceiroModoChange();
+    }
 
     const statusRadios = form.querySelectorAll('input[name="tx-status"]');
     const defaultStatus = (prefill && prefill.status) ? prefill.status : 'pendente';
     statusRadios.forEach((r) => { if (r.value === defaultStatus) r.checked = true; });
 
     if (prefill) {
-      if (prefill.valor) document.getElementById('tx-valor').value = prefill.valor;
+      if (prefill.valor !== undefined) document.getElementById('tx-valor').value = formatInputDecimalBR(prefill.valor);
       if (prefill.descricao) document.getElementById('tx-descricao').value = prefill.descricao;
       if (prefill.categoria) document.getElementById('tx-categoria').value = prefill.categoria;
       if (prefill.responsavel) document.getElementById('tx-responsavel').value = prefill.responsavel;
@@ -8152,6 +9036,7 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
     }
   }
 
+  updateInstallmentPreview();
   modal.classList.remove('hidden');
 }
 
@@ -8159,31 +9044,47 @@ function closeTransactionModal() {
   document.getElementById('modal-transaction').classList.add('hidden');
 }
 
-function onTxTypeChange(type) {
+function onTxTypeChange(type, isEditing = false) {
   const catSelect = document.getElementById('tx-categoria');
-  const paymentGroup = document.getElementById('tx-payment-group');
   const installmentGroup = document.getElementById('tx-installment-group');
+  const terceiroOptions = document.getElementById('tx-terceiro-options');
   const paidLabel = document.getElementById('tx-status-paid-label');
+  const respSelect = document.getElementById('tx-responsavel');
 
   if (paidLabel) {
-    paidLabel.textContent = type === 'receita' ? '✅ Já Recebido' : '✅ Já Pago';
+    paidLabel.textContent = (type === 'receita' || type === 'terceiros') ? '✅ Já Recebido' : '✅ Já Pago';
   }
 
-  if (type === 'receita') {
-    catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
-    if (installmentGroup) installmentGroup.classList.add('hidden');
-  } else if (type === 'terceiros') {
-    catSelect.value = 'Terceiros / Empréstimos';
-    if (installmentGroup) installmentGroup.classList.add('hidden');
+  if (type === 'terceiros') {
+    if (terceiroOptions) terceiroOptions.classList.remove('hidden');
+    if (!isEditing) {
+      catSelect.value = 'Terceiros / Empréstimos';
+      if (respSelect) respSelect.value = 'Terceiros';
+    }
+    if (installmentGroup) {
+      if (isEditing) installmentGroup.classList.add('hidden');
+      else installmentGroup.classList.remove('hidden');
+    }
+    populateTerceiroCardOptions();
+    onTxTerceiroModoChange();
   } else {
-    catSelect.value = 'Pets / Gatos';
-    if (installmentGroup) installmentGroup.classList.remove('hidden');
+    if (terceiroOptions) terceiroOptions.classList.add('hidden');
+    if (type === 'receita') {
+      if (!isEditing) catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
+      if (installmentGroup) installmentGroup.classList.add('hidden');
+    } else {
+      if (!isEditing) catSelect.value = 'Pets / Gatos';
+      if (installmentGroup) {
+        if (isEditing) installmentGroup.classList.add('hidden');
+        else installmentGroup.classList.remove('hidden');
+      }
+    }
   }
 }
 
 function updateInstallmentPreview() {
   const qty = parseInt(document.getElementById('tx-parcelas')?.value || '1', 10);
-  const valTotal = parseFloat(document.getElementById('tx-valor')?.value || '0');
+  const valTotal = parseDecimalBR(document.getElementById('tx-valor')?.value || '0') || 0;
   const preview = document.getElementById('tx-installment-preview');
   if (!preview) return;
 
@@ -8194,7 +9095,7 @@ function updateInstallmentPreview() {
 
   const startMonth = document.getElementById('tx-mes')?.value || currentMonth;
   const startIdx = MONTHS_LIST.findIndex((m) => m.id === startMonth);
-  const parcelVal = valTotal > 0 ? (valTotal / qty).toFixed(2) : '0,00';
+  const parcelVal = valTotal > 0 ? (valTotal / qty).toFixed(2) : '0.00';
 
   let monthsText = '';
   if (startIdx >= 0) {
@@ -8208,42 +9109,176 @@ function updateInstallmentPreview() {
 // Ouvinte para atualizar preview de parcelas ao digitar o valor
 document.getElementById('tx-valor')?.addEventListener('input', updateInstallmentPreview);
 
+/**
+ * Aplica edição de lançamento de conta fixa vinda do Extrato conforme escopo escolhido
+ */
+function applyFixedTransactionEditWithScope(txId, originalTx, updatedFields, scope) {
+  const existingIdx = dbState.transactions.findIndex((t) => t.id === txId);
+  if (existingIdx < 0) return;
+
+  const newDueDate = updatedFields.dataVencimento || updatedFields.data;
+  const newDay = parseInt((newDueDate || '2026-11-10').split('-')[2], 10) || 10;
+  const origDesc = (originalTx.descricao || '').toLowerCase().trim();
+  const matchedBill = (dbState.recurringBills || []).find((b) => txMatchesRecurringBill(originalTx, b));
+
+  // Atualiza o próprio lançamento
+  dbState.transactions[existingIdx] = {
+    ...dbState.transactions[existingIdx],
+    ...updatedFields
+  };
+
+  if (scope === 'only_current') {
+    if (matchedBill && updatedFields.mes) {
+      if (!matchedBill.monthlyOverrides) matchedBill.monthlyOverrides = {};
+      matchedBill.monthlyOverrides[updatedFields.mes] = {
+        descricao: updatedFields.descricao,
+        diaVencimento: newDay,
+        valor: updatedFields.valor,
+        categoria: updatedFields.categoria,
+        responsavel: updatedFields.responsavel
+      };
+    }
+    saveDatabase(currentUser);
+    closeTransactionModal();
+    showToast('Lançamento atualizado apenas neste mês!', 'success');
+    return;
+  }
+
+  const refMonth = updatedFields.mes || originalTx.mes || currentMonth;
+
+  if (matchedBill) {
+    if (scope === 'from_current') {
+      if (!matchedBill.monthlyOverrides) matchedBill.monthlyOverrides = {};
+      MONTHS_LIST.forEach((m) => {
+        if (m.id < refMonth && !matchedBill.monthlyOverrides[m.id]) {
+          matchedBill.monthlyOverrides[m.id] = {
+            descricao: matchedBill.descricao,
+            diaVencimento: matchedBill.diaVencimento,
+            valor: matchedBill.valor,
+            categoria: matchedBill.categoria,
+            responsavel: matchedBill.responsavel
+          };
+        } else if (m.id >= refMonth && matchedBill.monthlyOverrides[m.id]) {
+          delete matchedBill.monthlyOverrides[m.id];
+        }
+      });
+    } else {
+      matchedBill.monthlyOverrides = {};
+    }
+    matchedBill.descricao = updatedFields.descricao;
+    matchedBill.diaVencimento = newDay;
+    matchedBill.valor = updatedFields.valor;
+    matchedBill.categoria = updatedFields.categoria;
+    matchedBill.responsavel = updatedFields.responsavel;
+  }
+
+  let updatedCount = 1;
+  dbState.transactions.forEach((other) => {
+    if (other.id === txId || other.parcelaId) return;
+    if (scope === 'from_current' && other.mes < refMonth) return;
+
+    const matchesBill = matchedBill && txMatchesRecurringBill(other, matchedBill, originalTx.descricao);
+    const matchesDesc = other.tipo === originalTx.tipo && (other.descricao || '').toLowerCase().trim() === origDesc;
+
+    if (matchesBill || matchesDesc) {
+      const targetDate = buildDateForMonth(other.mes || refMonth, newDay);
+      other.valor = updatedFields.valor;
+      other.descricao = updatedFields.descricao;
+      other.categoria = updatedFields.categoria;
+      other.responsavel = updatedFields.responsavel;
+      other.formaPagamento = updatedFields.formaPagamento;
+      other.data = targetDate;
+      other.dataVencimento = targetDate;
+      if (matchedBill) other.recurringBillId = matchedBill.id;
+      updatedCount++;
+    }
+  });
+
+  saveDatabase(currentUser);
+  closeTransactionModal();
+  const labelScope = scope === 'all_months' ? 'TODOS os meses' : `de ${refMonth} em diante`;
+  showToast(`Conta fixa replicada para ${labelScope} (${updatedCount} lançamentos)! 🎉`, 'success');
+}
+
 function handleSaveTransaction(e) {
   e.preventDefault();
 
   const txId = document.getElementById('tx-id').value;
   const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value || 'despesa';
   const status = document.querySelector('input[name="tx-status"]:checked')?.value || 'pendente';
-  const valorTotal = parseFloat(document.getElementById('tx-valor').value);
+  const valorTotal = parseDecimalBR(document.getElementById('tx-valor').value);
   const mesInicial = document.getElementById('tx-mes').value;
+  const dataVencimento = document.getElementById('tx-data')?.value || buildDateForMonth(mesInicial, 10);
   const descricao = document.getElementById('tx-descricao').value.trim();
   const categoria = document.getElementById('tx-categoria').value;
   const responsavel = document.getElementById('tx-responsavel').value;
   const formaPagamento = document.getElementById('tx-formapagamento').value;
   const parcelas = parseInt(document.getElementById('tx-parcelas').value || '1', 10);
 
+  // Campos específicos de Terceiros
+  let terceiroModo = null;
+  let terceiroCartaoId = null;
+  let terceiroCompraId = null;
+
+  if (tipo === 'terceiros') {
+    terceiroModo = document.querySelector('input[name="tx-terceiro-modo"]:checked')?.value || 'somar_receita';
+    if (terceiroModo === 'abater_cartao') {
+      terceiroCartaoId = document.getElementById('tx-terceiro-cartao')?.value || null;
+      terceiroCompraId = document.getElementById('tx-terceiro-compra')?.value || null;
+      if (!terceiroCartaoId) {
+        showToast('Selecione o cartão que receberá o abatimento!', 'warning');
+        return;
+      }
+    }
+  }
+
   if (!descricao || isNaN(valorTotal) || valorTotal <= 0) {
-    showToast('Preencha um valor e descrição válidos!', 'warning');
+    showToast('Preencha um valor (ex: 150,75) e descrição válidos!', 'warning');
     return;
   }
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const dueDay = parseInt((dataVencimento || '2026-11-10').split('-')[2], 10) || 10;
 
   // Caso 1: Edição de Lançamento Existente
   if (txId) {
     const existingIdx = dbState.transactions.findIndex((t) => t.id === txId);
     if (existingIdx >= 0) {
-      dbState.transactions[existingIdx] = {
-        ...dbState.transactions[existingIdx],
+      const originalTx = { ...dbState.transactions[existingIdx] };
+      const updatedFields = {
         tipo,
         status,
         valor: valorTotal,
         mes: mesInicial,
+        data: dataVencimento,
+        dataVencimento: dataVencimento,
         descricao,
         categoria,
         responsavel,
         formaPagamento,
-        lancadoPor: currentUser
+        lancadoPor: currentUser,
+        terceiroModo: tipo === 'terceiros' ? terceiroModo : null,
+        terceiroCartaoId: tipo === 'terceiros' ? terceiroCartaoId : null,
+        terceiroCompraId: tipo === 'terceiros' ? terceiroCompraId : null
+      };
+
+      // Se for uma conta fixa recorrente, pergunta se deseja replicar alterações para todos os meses
+      if (isFixedBillTransaction(originalTx)) {
+        const mObj = MONTHS_LIST.find((m) => m.id === mesInicial);
+        const monthLabel = mObj ? mObj.label : mesInicial;
+        const summaryHtml = `
+          Você alterou a conta fixa <strong>${escapeHTML(descricao)}</strong> para
+          <strong>${formatBRL(valorTotal)}</strong> (vencimento <strong>${formatDateBr(dataVencimento)}</strong>).<br>
+          <span class="text-slate-500 mt-1 block">Deseja replicar essas alterações para todos os meses ou manter apenas em <strong>${monthLabel}</strong>?</span>
+        `;
+        openReplicateFixedModal(summaryHtml, mesInicial, (scope) => {
+          applyFixedTransactionEditWithScope(txId, originalTx, updatedFields, scope);
+        });
+        return;
+      }
+
+      dbState.transactions[existingIdx] = {
+        ...dbState.transactions[existingIdx],
+        ...updatedFields
       };
       saveDatabase(currentUser);
       closeTransactionModal();
@@ -8260,7 +9295,8 @@ function handleSaveTransaction(e) {
       status,
       valor: valorTotal,
       mes: mesInicial,
-      data: todayStr,
+      data: dataVencimento,
+      dataVencimento: dataVencimento,
       descricao,
       categoria,
       responsavel,
@@ -8269,24 +9305,28 @@ function handleSaveTransaction(e) {
       parcelasTotal: 1,
       parcelaAtual: 1
     };
+    if (tipo === 'terceiros') {
+      newTx.terceiroModo = terceiroModo;
+      newTx.terceiroCartaoId = terceiroCartaoId;
+      newTx.terceiroCompraId = terceiroCompraId;
+    }
     dbState.transactions.push(newTx);
   } else {
-    const startIdx = MONTHS_LIST.findIndex((m) => m.id === mesInicial);
     const parcelaId = 'parc_' + Date.now();
     const valorParcela = parseFloat((valorTotal / parcelas).toFixed(2));
 
     for (let i = 0; i < parcelas; i++) {
-      const monthIdx = startIdx + i;
-      // Garante que não ultrapasse os meses mapeados
-      const targetMonth = monthIdx < MONTHS_LIST.length ? MONTHS_LIST[monthIdx].id : MONTHS_LIST[MONTHS_LIST.length - 1].id;
+      const targetMonth = getNextMonthString(mesInicial, i);
+      const targetDueDate = buildDateForMonth(targetMonth, dueDay);
 
       const pTx = {
         id: `tx_${Date.now()}_${i + 1}`,
         tipo,
-        status: i === 0 ? status : 'pendente', // Primeira parcela respeita a escolha, futuras iniciam pendentes
+        status: i === 0 ? status : 'pendente',
         valor: valorParcela,
         mes: targetMonth,
-        data: todayStr,
+        data: targetDueDate,
+        dataVencimento: targetDueDate,
         descricao: `${descricao} (${i + 1}/${parcelas})`,
         categoria,
         responsavel,
@@ -8296,6 +9336,11 @@ function handleSaveTransaction(e) {
         parcelaAtual: i + 1,
         parcelaId: parcelaId
       };
+      if (tipo === 'terceiros') {
+        pTx.terceiroModo = terceiroModo;
+        pTx.terceiroCartaoId = terceiroCartaoId;
+        pTx.terceiroCompraId = i === 0 ? terceiroCompraId : null;
+      }
       dbState.transactions.push(pTx);
     }
   }
@@ -8340,6 +9385,10 @@ function openCardModal(cardIdToEdit = null) {
 
   document.getElementById('card-id').value = '';
   document.getElementById('card-cor').value = '#009EE3';
+  const fechInput = document.getElementById('card-fechamento');
+  const vencInput = document.getElementById('card-vencimento');
+  if (fechInput) fechInput.value = '';
+  if (vencInput) vencInput.value = '';
 
   // Reset seção de faturas em aberto
   const chk = document.getElementById('card-has-installments');
@@ -8371,6 +9420,8 @@ function openCardModal(cardIdToEdit = null) {
       document.getElementById('card-saldo').value = card.status === 'ativo' ? (card.limite || 0) : (card.saldoReferencia || 0);
       document.getElementById('card-cor').value = card.cor || '#009EE3';
       document.getElementById('card-obs').value = card.obs || '';
+      if (fechInput) fechInput.value = card.diaFechamento || '';
+      if (vencInput) vencInput.value = card.diaVencimento || '';
 
       onCardStatusChange(card.status);
     }
@@ -8464,6 +9515,10 @@ function handleSaveCard(e) {
   const saldo = parseFloat(document.getElementById('card-saldo').value) || 0;
   const cor = document.getElementById('card-cor').value;
   const obs = document.getElementById('card-obs').value.trim();
+  const fechRaw = parseInt(document.getElementById('card-fechamento')?.value || '', 10);
+  const vencRaw = parseInt(document.getElementById('card-vencimento')?.value || '', 10);
+  const diaFechamento = (!isNaN(fechRaw) && fechRaw >= 1 && fechRaw <= 31) ? fechRaw : null;
+  const diaVencimento = (!isNaN(vencRaw) && vencRaw >= 1 && vencRaw <= 31) ? vencRaw : null;
 
   if (!nome) {
     showToast('Informe o nome do cartão!', 'warning');
@@ -8482,6 +9537,8 @@ function handleSaveCard(e) {
     status,
     cor,
     obs,
+    diaFechamento,
+    diaVencimento,
     limite: status === 'ativo' ? saldo : 0,
     saldoReferencia: status === 'pausado' ? saldo : 0
   };
@@ -8511,12 +9568,16 @@ function handleSaveCard(e) {
       for (let i = 0; i < instQty; i++) {
         const mIdx = safeStartIdx + i;
         if (mIdx < MONTHS_LIST.length) {
+          const mId = MONTHS_LIST[mIdx].id;
+          const dueDate = buildDateForMonth(mId, diaVencimento || 10);
           dbState.transactions.push({
             id: `tx_card_${Date.now()}_${i + 1}`,
             tipo: 'despesa',
+            status: 'pendente',
             valor: instVal,
-            mes: MONTHS_LIST[mIdx].id,
+            mes: mId,
             data: todayStr,
+            dataVencimento: dueDate,
             descricao: `${instDesc || 'Fatura ' + nome} (${i + 1}/${instQty})`,
             categoria: instCat,
             responsavel: titular,
@@ -8610,10 +9671,11 @@ function exportToExcel() {
 
     const rawLancamentos = dbState.transactions.map((tx) => ({
       'ID': tx.id,
-      'Data': tx.data || '',
+      'Data Vencimento': getTransactionDueDate(tx),
       'Mês Referência': tx.mes,
       'Descrição': tx.descricao,
       'Tipo': tx.tipo.toUpperCase(),
+      'Modo Terceiros': tx.tipo === 'terceiros' ? (tx.terceiroModo || 'neutro') : '',
       'Categoria': tx.categoria,
       'Forma de Pagamento': formatPaymentMethodName(tx.formaPagamento, cardMap),
       'Responsável': tx.responsavel || 'Casa',
@@ -8628,26 +9690,9 @@ function exportToExcel() {
     // ---------------------------------------------------------
     // ABA 2: Resumo_Mensal
     // ---------------------------------------------------------
-    const activeCardIds = new Set(
-      (dbState.cards || []).filter((c) => c.status === 'ativo').map((c) => c.id)
-    );
-
     const rawResumo = MONTHS_LIST.map((m) => {
-      const txs = dbState.transactions.filter((t) => t.mes === m.id);
-
-      const rec = txs
-        .filter((t) => t.tipo === 'receita')
-        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
-
-      const fixas = txs
-        .filter((t) => t.tipo === 'despesa' && !activeCardIds.has(t.formaPagamento))
-        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
-
-      const cartoes = txs
-        .filter((t) => t.tipo === 'despesa' && activeCardIds.has(t.formaPagamento))
-        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
-
-      const saldo = rec - fixas - cartoes;
+      const totals = getMonthFinancialTotals(m.id);
+      const txs = totals.monthTxs;
 
       const gatos = txs
         .filter((t) => t.tipo === 'despesa' && (t.categoria.includes('Pets') || t.categoria.includes('Gatos')))
@@ -8659,10 +9704,11 @@ function exportToExcel() {
 
       return {
         'Mês': m.label,
-        'Receita Líquida Real (R$)': rec,
-        'Contas Fixas e Var (R$)': fixas,
-        'Cartões Ativos (R$)': cartoes,
-        'Saldo Livre (R$)': saldo,
+        'Receita Líquida Real (R$)': totals.receitaLiquidaReal,
+        'Contas Fixas e Var (R$)': totals.contasFixasVariaveis,
+        'Cartões Ativos (R$)': totals.cartoesAtivosMes,
+        'Abatido Cartões Terceiros (R$)': totals.terceirosAbateCartao,
+        'Saldo Livre (R$)': totals.saldoLivre,
         'Gastos Gatos (R$)': gatos,
         'Gastos Mercado (R$)': mercado
       };
@@ -8678,6 +9724,8 @@ function exportToExcel() {
       'Nome do Cartão': c.nome,
       'Titular': c.titular,
       'Status': c.status === 'ativo' ? 'Ativo no Fluxo' : 'Pausado no Cofre',
+      'Dia Fechamento': c.diaFechamento || '',
+      'Dia Vencimento': c.diaVencimento || '',
       'Limite (R$)': c.limite || 0,
       'Saldo Dívida Congelada (R$)': c.saldoReferencia || 0,
       'Observação': c.obs || ''
@@ -9109,27 +10157,15 @@ function getLiveFinancialContext() {
 
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   const monthLabel = monthObj ? monthObj.label : currentMonth;
-  const monthTxs = dbState.transactions.filter((tx) => tx.mes === currentMonth);
+  const totals = getMonthFinancialTotals(currentMonth);
+  const monthTxs = totals.monthTxs;
 
   // Cartões
   const activeCards = dbState.cards.filter((c) => c.status === 'ativo');
   const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
-  const activeCardIds = new Set(activeCards.map((c) => c.id));
 
-  // KPIs
-  const receitaLiquidaReal = monthTxs
-    .filter((tx) => tx.tipo === 'receita')
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  const contasFixasVariaveis = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  const cartoesAtivosMes = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento))
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-
-  const saldoLivre = receitaLiquidaReal - contasFixasVariaveis - cartoesAtivosMes;
+  // KPIs (usando fonte única de cálculo com Terceiros)
+  const { receitaLiquidaReal, contasFixasVariaveis, cartoesAtivosMes, saldoLivre } = totals;
 
   const totalCofre = pausedCards.reduce(
     (acc, c) => acc + (parseFloat(c.saldoReferencia) || 0),
