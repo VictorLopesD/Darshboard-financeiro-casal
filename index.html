@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Finanças Casal & Gatos | Victor & Rafaela</title>
+  
+  <!-- PWA & Meta Tags -->
+  <meta name="description" content="Controle financeiro compartilhado de Victor & Rafaela com gestão de cartões, cofre de regularização e despesas dos gatos.">
+  <meta name="theme-color" content="#047857">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finanças C&G">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              300: '#6ee7b7',
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- FontAwesome 6.5 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- SheetJS / XLSX for Excel Export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- Firebase Compat v10 CDN for effortless browser usage -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
+
+  <!-- ========================================== -->
+  <!-- 1. TELA DE BLOQUEIO / ACESSO COMPARTILHADO -->
+  <!-- ========================================== -->
+  <div id="lock-screen" class="fixed inset-0 z-50 bg-slate-900 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-800/90 backdrop-blur-xl border border-slate-700/60 rounded-3xl p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+      <!-- Glow Decor -->
+      <div class="absolute -top-24 -left-24 w-48 h-48 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -right-24 w-48 h-48 bg-rose-500/20 rounded-full blur-3xl pointer-events-none"></div>
+
+      <!-- App Emblem -->
+      <div class="relative mb-5 inline-flex items-center justify-center">
+        <div class="w-20 h-20 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/30 text-white text-3xl">
+          <i class="fa-solid fa-shield-cat"></i>
+        </div>
+        <span class="absolute -bottom-1 -right-1 bg-rose-500 text-white rounded-full p-1.5 text-xs shadow-md">
+          <i class="fa-solid fa-heart"></i>
+        </span>
+      </div>
+
+      <h1 class="text-2xl font-bold font-display text-white tracking-tight">Finanças Casal & Gatos</h1>
+      <p class="text-slate-400 text-sm mt-1 mb-6">Orçamento compartilhado de <strong class="text-emerald-400">Victor &amp; Rafaela</strong></p>
+
+      <!-- Selector: Quem está acessando agora? -->
+      <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2 text-left">
+        Quem está acessando agora?
+      </label>
+      <div class="grid grid-cols-2 gap-3 mb-6">
+        <button type="button" id="user-btn-victor" onclick="selectLoginUser('Victor')" class="user-select-btn p-3 rounded-2xl border-2 border-emerald-500 bg-emerald-500/20 text-white flex flex-col items-center justify-center transition-all duration-200 shadow-sm">
+          <div class="w-12 h-12 rounded-full bg-emerald-600 flex items-center justify-center text-xl mb-1 text-white shadow">
+            🧔
+          </div>
+          <span class="font-semibold text-sm">Victor</span>
+          <span class="text-[11px] text-emerald-300">Titular</span>
+        </button>
+
+        <button type="button" id="user-btn-rafaela" onclick="selectLoginUser('Rafaela')" class="user-select-btn p-3 rounded-2xl border-2 border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 flex flex-col items-center justify-center transition-all duration-200">
+          <div class="w-12 h-12 rounded-full bg-rose-600 flex items-center justify-center text-xl mb-1 text-white shadow">
+            👩
+          </div>
+          <span class="font-semibold text-sm">Rafaela</span>
+          <span class="text-[11px] text-rose-300">Titular</span>
+        </button>
+      </div>
+
+      <!-- PIN Input & Dots -->
+      <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2 text-left">
+        Senha Compartilhada (PIN de 4 dígitos)
+      </label>
+      <div class="flex items-center justify-center space-x-3 mb-4">
+        <div class="pin-dot empty" id="pindot-0"></div>
+        <div class="pin-dot empty" id="pindot-1"></div>
+        <div class="pin-dot empty" id="pindot-2"></div>
+        <div class="pin-dot empty" id="pindot-3"></div>
+      </div>
+
+      <!-- Hidden standard input for hardware keyboards -->
+      <input type="password" id="pin-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" class="sr-only" autofocus>
+
+      <!-- Numeric Virtual Keypad (Mobile-First friendly) -->
+      <div class="grid grid-cols-3 gap-2.5 max-w-xs mx-auto mb-4">
+        <button type="button" onclick="keypadPress('1')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">1</button>
+        <button type="button" onclick="keypadPress('2')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">2</button>
+        <button type="button" onclick="keypadPress('3')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">3</button>
+        <button type="button" onclick="keypadPress('4')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">4</button>
+        <button type="button" onclick="keypadPress('5')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">5</button>
+        <button type="button" onclick="keypadPress('6')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">6</button>
+        <button type="button" onclick="keypadPress('7')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">7</button>
+        <button type="button" onclick="keypadPress('8')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">8</button>
+        <button type="button" onclick="keypadPress('9')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">9</button>
+        <button type="button" onclick="keypadClear()" class="h-12 rounded-xl bg-slate-700/30 hover:bg-slate-700/50 text-slate-400 font-semibold text-sm active:scale-95 transition">LIMPAR</button>
+        <button type="button" onclick="keypadPress('0')" class="h-12 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-white font-semibold text-lg active:scale-95 transition">0</button>
+        <button type="button" onclick="keypadBackspace()" class="h-12 rounded-xl bg-slate-700/30 hover:bg-slate-700/50 text-slate-300 font-semibold text-base active:scale-95 transition">
+          <i class="fa-solid fa-delete-left"></i>
+        </button>
+      </div>
+
+      <div id="login-error-msg" class="hidden text-rose-400 text-xs font-semibold mb-3">
+        PIN incorreto. Tente novamente!
+      </div>
+
+      <button type="button" onclick="submitLogin()" class="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-2xl shadow-lg shadow-emerald-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2">
+        <i class="fa-solid fa-unlock-keyhole"></i>
+        <span>Desbloquear Painel</span>
+      </button>
+
+      <p class="text-slate-500 text-[11px] mt-4">
+        PIN inicial: <strong class="text-slate-300">2026</strong> • Altere nas configurações quando quiser.
+      </p>
+    </div>
+  </div>
+
+
+  <!-- ========================================== -->
+  <!-- 2. APLICAÇÃO PRINCIPAL (PÓS-AUTENTICAÇÃO) -->
+  <!-- ========================================== -->
+  <div id="app-main" class="hidden min-h-screen flex flex-col">
+    
+    <!-- Top Header Fixo / Sticky -->
+    <header class="sticky top-0 z-40 glass-header border-b border-slate-200/80 shadow-sm transition-all">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex items-center justify-between h-16 gap-2">
+          
+          <!-- Logo & Brand -->
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white text-lg shadow-sm flex-shrink-0">
+              <i class="fa-solid fa-shield-cat"></i>
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-base sm:text-lg font-bold font-display text-slate-900 truncate tracking-tight leading-tight">
+                Finanças Casal &amp; Gatos
+              </h1>
+              <div class="flex items-center gap-2 text-xs text-slate-500">
+                <span id="current-user-badge" class="font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                  <span>🧔</span> Victor
+                </span>
+                <span class="text-slate-300">•</span>
+                <!-- Sync Badge (Clickable to open Firebase config) -->
+                <button type="button" onclick="openFirebaseSettingsModal()" id="sync-status-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200 transition cursor-pointer">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500 pulse-green"></span>
+                  <span id="sync-status-text">Sincronizado</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Month Selector Central / Top Controls -->
+          <div class="flex items-center bg-slate-100/90 border border-slate-200 rounded-xl p-1 shadow-inner">
+            <button type="button" onclick="navigateMonth(-1)" class="w-8 h-8 rounded-lg hover:bg-white text-slate-600 hover:text-slate-900 transition flex items-center justify-center active:scale-95" title="Mês Anterior">
+              <i class="fa-solid fa-chevron-left text-xs"></i>
+            </button>
+            <select id="month-selector" onchange="onMonthChange(this.value)" class="bg-transparent text-xs sm:text-sm font-semibold text-slate-800 border-none focus:ring-0 cursor-pointer px-2 py-1 outline-none text-center">
+              <!-- Populated by JS: Nov/2026 to Dez/2027 -->
+            </select>
+            <button type="button" onclick="navigateMonth(1)" class="w-8 h-8 rounded-lg hover:bg-white text-slate-600 hover:text-slate-900 transition flex items-center justify-center active:scale-95" title="Próximo Mês">
+              <i class="fa-solid fa-chevron-right text-xs"></i>
+            </button>
+          </div>
+
+          <!-- Top Actions -->
+          <div class="flex items-center gap-2">
+            <!-- + Novo Lançamento Button -->
+            <button type="button" onclick="openTransactionModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm shadow-md shadow-emerald-600/20 active:scale-95 transition-all flex items-center gap-1.5">
+              <i class="fa-solid fa-plus text-xs"></i>
+              <span class="hidden sm:inline">Novo Lançamento</span>
+              <span class="sm:hidden">Lançar</span>
+            </button>
+
+            <!-- Sair / Bloquear -->
+            <button type="button" onclick="lockApp()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-rose-600 transition flex items-center justify-center" title="Bloquear / Sair">
+              <i class="fa-solid fa-lock text-sm"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation Tabs -->
+      <div class="hidden lg:block border-t border-slate-200/60 bg-white/70">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <nav class="flex space-x-1 py-1" aria-label="Tabs">
+            <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active px-4 py-2 text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-2">
+              <i class="fa-solid fa-chart-pie"></i>
+              <span>Visão Mensal</span>
+            </button>
+            <button type="button" onclick="switchTab('transactions')" id="nav-desktop-transactions" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+              <i class="fa-solid fa-list-check"></i>
+              <span>Extrato &amp; Lançamentos</span>
+            </button>
+            <button type="button" onclick="switchTab('cards')" id="nav-desktop-cards" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+              <i class="fa-solid fa-credit-card"></i>
+              <span>Cartões &amp; Dívidas</span>
+            </button>
+            <button type="button" onclick="switchTab('thirdparty')" id="nav-desktop-thirdparty" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+              <i class="fa-solid fa-handshake"></i>
+              <span>Terceiros &amp; Empréstimos</span>
+            </button>
+            <button type="button" onclick="switchTab('settings')" id="nav-desktop-settings" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+              <i class="fa-solid fa-gear"></i>
+              <span>Compartilhar &amp; Excel</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
+
+      <!-- ========================================== -->
+      <!-- ABA 1: VISÃO MENSAL (DASHBOARD)            -->
+      <!-- ========================================== -->
+      <section id="tab-dashboard" class="space-y-6 animate-fade-in">
+        
+        <!-- BANNER: Cofre de Regularização Futura (Modo Estabilização) -->
+        <div class="relative bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-start gap-3">
+              <div class="w-11 h-11 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center text-xl flex-shrink-0 mt-0.5">
+                <i class="fa-solid fa-vault"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h2 class="text-sm sm:text-base font-bold text-amber-900">
+                    Cofre de Regularização Futura (Dívidas Congeladas)
+                  </h2>
+                  <span class="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-300">
+                    Modo Estabilização Ativo
+                  </span>
+                </div>
+                <p class="text-xs sm:text-sm text-amber-800/90 mt-1">
+                  Total congelado de <strong id="kpi-cofre-total" class="text-amber-950 font-bold">R$ 33.422,28</strong> em dívidas pendentes de regularização (Nubank e Inter). 
+                  <span class="hidden sm:inline">Este montante está <strong>isolado do orçamento operacional</strong> para estabilização financeira e <em>não reduz o Saldo Livre do mês</em>.</span>
+                </p>
+              </div>
+            </div>
+            <button type="button" onclick="switchTab('cards')" class="self-end sm:self-center px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+              <span>Ver Cofre</span>
+              <i class="fa-solid fa-arrow-right text-[11px]"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 CARDS DE KPI MENSAL (BOTÕES INTERATIVOS PARA O EXTRATO) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <!-- KPI 1: Receita Líquida Real -->
+          <div onclick="filterTransactionsByKPI('receitas')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm relative overflow-hidden group cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all active:scale-[0.98]">
+            <div class="flex items-center justify-between text-slate-500 mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-emerald-700 transition">Receita Líquida Real</span>
+              <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-sm transition">
+                <i class="fa-solid fa-wallet"></i>
+              </div>
+            </div>
+            <div id="kpi-receita-real" class="text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate">
+              R$ 0,00
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+              <span>Salários Victor &amp; Rafaela</span>
+              <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
+                <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
+              </span>
+            </div>
+          </div>
+
+          <!-- KPI 2: Contas Fixas + Variáveis -->
+          <div onclick="filterTransactionsByKPI('fixas_variaveis')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm relative overflow-hidden group cursor-pointer hover:border-rose-400 hover:shadow-md transition-all active:scale-[0.98]">
+            <div class="flex items-center justify-between text-slate-500 mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-rose-700 transition">Contas Fixas &amp; Var.</span>
+              <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center text-sm transition">
+                <i class="fa-solid fa-receipt"></i>
+              </div>
+            </div>
+            <div id="kpi-despesas-fixas" class="text-lg sm:text-2xl font-bold font-display text-rose-600 truncate">
+              R$ 0,00
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+              <span>Aluguel, Luz, Pix, Débito</span>
+              <span class="text-rose-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
+                <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
+              </span>
+            </div>
+          </div>
+
+          <!-- KPI 3: Cartões Ativos (Mês) -->
+          <div onclick="filterTransactionsByKPI('cartoes_ativos')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm relative overflow-hidden group cursor-pointer hover:border-indigo-400 hover:shadow-md transition-all active:scale-[0.98]">
+            <div class="flex items-center justify-between text-slate-500 mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-indigo-700 transition">Cartões Ativos (Mês)</span>
+              <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center text-sm transition">
+                <i class="fa-solid fa-credit-card"></i>
+              </div>
+            </div>
+            <div id="kpi-cartoes-ativos" class="text-lg sm:text-2xl font-bold font-display text-indigo-600 truncate">
+              R$ 0,00
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+              <span>Mercado Pago, PicPay, Pan</span>
+              <span class="text-indigo-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
+                <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
+              </span>
+            </div>
+          </div>
+
+          <!-- KPI 4: Saldo Livre do Mês -->
+          <div onclick="filterTransactionsByKPI('saldo_livre')" id="kpi-saldo-livre-card" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm relative overflow-hidden group cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all active:scale-[0.98]">
+            <div class="flex items-center justify-between text-slate-500 mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-emerald-700 transition">Saldo Livre do Mês</span>
+              <div id="kpi-saldo-livre-icon" class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-sm transition">
+                <i class="fa-solid fa-piggy-bank"></i>
+              </div>
+            </div>
+            <div id="kpi-saldo-livre" class="text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate">
+              R$ 0,00
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+              <span id="kpi-saldo-livre-hint" class="font-medium text-emerald-600">Receitas - Contas - Cartões</span>
+              <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
+                <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- CHARTS & TETOS MENSAIS SECTION -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          
+          <!-- Rosca: Distribuição de Despesas (5 colunas lg) -->
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Categoria</h3>
+                <p class="text-xs text-slate-500">Gastos do mês selecionado</p>
+              </div>
+              <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium" id="chart-month-label">
+                Nov/2026
+              </span>
+            </div>
+            <div class="relative flex items-center justify-center my-auto min-h-[220px]">
+              <canvas id="category-chart"></canvas>
+              <div id="chart-empty-state" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+                <i class="fa-solid fa-chart-pie text-3xl mb-2 opacity-50"></i>
+                <p class="text-xs">Nenhum gasto neste mês</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tetos Mensais de Gastos (7 colunas lg) -->
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display flex items-center gap-2">
+                  <span>Tetos Mensais de Gastos</span>
+                  <span class="text-[11px] font-normal text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">Alvos do Casal</span>
+                </h3>
+                <p class="text-xs text-slate-500">Acompanhamento dos limites para estabilização</p>
+              </div>
+              <button type="button" onclick="openBudgetsModal()" class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition">
+                <i class="fa-solid fa-pen-to-square text-[11px] mr-1"></i>Ajustar Tetos
+              </button>
+            </div>
+
+            <div class="space-y-4">
+              <!-- TETO 1: PETS / GATOS -->
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <div class="flex items-center justify-between mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-base">🐾</span>
+                    <span class="text-xs font-bold text-slate-800">Pets / Gatos (Ração, Areia, Veterinário)</span>
+                  </div>
+                  <div class="text-right">
+                    <span id="budget-pets-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
+                    <span class="text-[11px] text-slate-400 font-normal"> / <span id="budget-pets-total">R$ 280,00</span></span>
+                  </div>
+                </div>
+                <!-- Progress Bar -->
+                <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div id="budget-pets-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between items-center text-[11px] text-slate-500 mt-1">
+                  <span id="budget-pets-status">Dentro do teto</span>
+                  <span id="budget-pets-pct" class="font-semibold">0%</span>
+                </div>
+              </div>
+
+              <!-- TETO 2: MERCADO -->
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <div class="flex items-center justify-between mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-base">🛒</span>
+                    <span class="text-xs font-bold text-slate-800">Supermercado &amp; Feira</span>
+                  </div>
+                  <div class="text-right">
+                    <span id="budget-mercado-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
+                    <span class="text-[11px] text-slate-400 font-normal"> / <span id="budget-mercado-total">R$ 1.200,00</span></span>
+                  </div>
+                </div>
+                <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div id="budget-mercado-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between items-center text-[11px] text-slate-500 mt-1">
+                  <span id="budget-mercado-status">Dentro do teto</span>
+                  <span id="budget-mercado-pct" class="font-semibold">0%</span>
+                </div>
+              </div>
+
+              <!-- TETO 3: DELIVERY -->
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <div class="flex items-center justify-between mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-base">🛵</span>
+                    <span class="text-xs font-bold text-slate-800">Delivery &amp; Restaurantes</span>
+                  </div>
+                  <div class="text-right">
+                    <span id="budget-delivery-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
+                    <span class="text-[11px] text-slate-400 font-normal"> / <span id="budget-delivery-total">R$ 350,00</span></span>
+                  </div>
+                </div>
+                <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div id="budget-delivery-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between items-center text-[11px] text-slate-500 mt-1">
+                  <span id="budget-delivery-status">Dentro do teto</span>
+                  <span id="budget-delivery-pct" class="font-semibold">0%</span>
+                </div>
+              </div>
+
+              <!-- TETO 4: LAZER & PASSEIOS -->
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <div class="flex items-center justify-between mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-base">🍿</span>
+                    <span class="text-xs font-bold text-slate-800">Lazer &amp; Passeios</span>
+                  </div>
+                  <div class="text-right">
+                    <span id="budget-lazer-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
+                    <span class="text-[11px] text-slate-400 font-normal"> / <span id="budget-lazer-total">R$ 200,00</span></span>
+                  </div>
+                </div>
+                <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div id="budget-lazer-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between items-center text-[11px] text-slate-500 mt-1">
+                  <span id="budget-lazer-status">Dentro do teto</span>
+                  <span id="budget-lazer-pct" class="font-semibold">0%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ÚLTIMOS LANÇAMENTOS DO MÊS -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 font-display">Últimos Lançamentos do Mês</h3>
+              <p class="text-xs text-slate-500">Movimentações operacionais mais recentes</p>
+            </div>
+            <button type="button" onclick="switchTab('transactions')" class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1">
+              <span>Ver extrato completo</span>
+              <i class="fa-solid fa-arrow-right text-[11px]"></i>
+            </button>
+          </div>
+
+          <div id="dashboard-recent-transactions" class="space-y-2">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+      </section>
+
+
+      <!-- ========================================== -->
+      <!-- ABA 2: EXTRATO & LANÇAMENTOS               -->
+      <!-- ========================================== -->
+      <section id="tab-transactions" class="hidden space-y-4 animate-fade-in">
+        
+        <!-- Header & Action Row -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 font-display">Extrato Completo do Mês</h2>
+            <p class="text-xs text-slate-500">Filtre, pesquise e acompanhe quem fez cada lançamento</p>
+          </div>
+          <button type="button" onclick="openTransactionModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition flex items-center justify-center gap-2 self-start sm:self-auto">
+            <i class="fa-solid fa-plus text-xs"></i>
+            <span>Novo Lançamento</span>
+          </button>
+        </div>
+
+        <!-- Filtros Rápidos -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <!-- Busca -->
+            <div class="relative lg:col-span-2">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                <i class="fa-solid fa-magnifying-glass text-xs"></i>
+              </span>
+              <input type="text" id="filter-search" oninput="renderTransactionsTab()" placeholder="Buscar por descrição..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+
+            <!-- Filtro Tipo -->
+            <div>
+              <select id="filter-type" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="all">Todos os Tipos</option>
+                <option value="receita">💰 Receita Líquida Real</option>
+                <option value="contas_fixas">📑 Contas Fixas &amp; Var. (Pix/Débito)</option>
+                <option value="cartoes_ativos">💳 Cartões Ativos (Mês)</option>
+                <option value="despesa">Todas as Despesas</option>
+                <option value="terceiros">🤝 Terceiros / Empréstimos</option>
+              </select>
+            </div>
+
+            <!-- Filtro Categoria -->
+            <div>
+              <select id="filter-category" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="all">Todas as Categorias</option>
+                <option value="Pets / Gatos">🐾 Pets / Gatos</option>
+                <option value="Mercado">🛒 Mercado</option>
+                <option value="Moradia">🏠 Moradia / Aluguel</option>
+                <option value="Contas de Consumo">💡 Contas de Consumo</option>
+                <option value="Delivery">🛵 Delivery</option>
+                <option value="Lazer">🍿 Lazer</option>
+                <option value="Transporte">🚗 Transporte</option>
+                <option value="Saúde">💊 Saúde</option>
+                <option value="Salário Victor">💼 Salário Victor</option>
+                <option value="Salário Rafaela">💼 Salário Rafaela</option>
+                <option value="Terceiros / Empréstimos">🤝 Terceiros / Empréstimos</option>
+                <option value="Outros">📦 Outros</option>
+              </select>
+            </div>
+
+            <!-- Filtro Forma de Pagamento -->
+            <div>
+              <select id="filter-payment" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="all">Todas as Formas</option>
+                <option value="pix">Pix</option>
+                <option value="dinheiro">Dinheiro / Débito</option>
+                <!-- Active cards dynamically injected -->
+              </select>
+            </div>
+          </div>
+
+          <!-- Totalizador do Filtro Ativo & Botão Limpar -->
+          <div class="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 flex-wrap gap-2">
+            <div class="flex items-center gap-2">
+              <span id="transactions-count-label">0 lançamentos encontrados</span>
+              <button type="button" onclick="clearTransactionFilters()" id="btn-clear-filters" class="hidden text-emerald-600 hover:text-emerald-800 font-semibold text-xs flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-filter-circle-xmark text-[11px]"></i>
+                <span>Limpar filtros</span>
+              </button>
+            </div>
+            <span id="transactions-total-label" class="font-semibold text-slate-700">Subtotal: R$ 0,00</span>
+          </div>
+        </div>
+
+        <!-- Lista / Tabela de Lançamentos -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <!-- Desktop Table -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left text-xs sm:text-sm">
+              <thead class="bg-slate-50/80 text-slate-500 text-[11px] uppercase tracking-wider border-b border-slate-200/80">
+                <tr>
+                  <th class="py-3 px-4">Data</th>
+                  <th class="py-3 px-4">Descrição</th>
+                  <th class="py-3 px-4">Categoria</th>
+                  <th class="py-3 px-4">Pagamento</th>
+                  <th class="py-3 px-4">Responsável</th>
+                  <th class="py-3 px-4">Lançado por</th>
+                  <th class="py-3 px-4 text-right">Valor</th>
+                  <th class="py-3 px-4 text-center">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="transactions-table-body" class="divide-y divide-slate-100">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Cards View -->
+          <div id="transactions-mobile-list" class="md:hidden divide-y divide-slate-100 p-2">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Empty State -->
+          <div id="transactions-empty-state" class="hidden p-8 text-center text-slate-400">
+            <i class="fa-solid fa-receipt text-3xl mb-2 opacity-50"></i>
+            <p class="text-sm">Nenhum lançamento corresponde aos filtros</p>
+          </div>
+        </div>
+
+      </section>
+
+
+      <!-- ========================================== -->
+      <!-- ABA 3: CARTÕES & DÍVIDAS                   -->
+      <!-- ========================================== -->
+      <section id="tab-cards" class="hidden space-y-6 animate-fade-in">
+        
+        <!-- Header & Action Row -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 font-display">Gestão Dinâmica de Cartões &amp; Dívidas</h2>
+            <p class="text-xs text-slate-500">Separe cartões ativos do fluxo mensal e gerencie o cofre de dívidas pausadas</p>
+          </div>
+          <button type="button" onclick="openCardModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition flex items-center justify-center gap-2 self-start sm:self-auto">
+            <i class="fa-solid fa-plus text-xs"></i>
+            <span>Novo Cartão</span>
+          </button>
+        </div>
+
+        <!-- SEÇÃO 1: CARTÕES ATIVOS (FLUXO MENSAL) -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+              <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                Cartões Ativos (No Orçamento Operacional)
+              </h3>
+            </div>
+            <span class="text-xs text-slate-500">Entram no cálculo do Saldo Livre</span>
+          </div>
+
+          <div id="active-cards-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Populated via JS (Mercado Pago, Pan/BMG, Santander...) -->
+          </div>
+        </div>
+
+        <!-- SEÇÃO 2: COFRE DE REGULARIZAÇÃO FUTURA (CARTÕES PAUSADOS) -->
+        <div class="space-y-3 pt-4 border-t border-slate-200/80">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+              <h3 class="text-sm font-bold text-amber-900 uppercase tracking-wider">
+                Cofre de Regularização Futura / Cartões Pausados
+              </h3>
+            </div>
+            <span class="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+              Isolados do orçamento até a estabilização
+            </span>
+          </div>
+
+          <div id="paused-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Populated via JS (Nubank Cartão, Nubank Empréstimo, Nubank Rafaela, Banco Inter Casa...) -->
+          </div>
+        </div>
+
+        <!-- SEÇÃO 3: PROJEÇÃO MÊS A MÊS DOS CARTÕES ATIVOS -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 font-display">Projeção Mês a Mês das Faturas (Cartões Ativos)</h3>
+              <p class="text-xs text-slate-500">Soma de parcelas mapeadas e compras parceladas nos próximos meses</p>
+            </div>
+            <span class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-lg font-medium self-start sm:self-auto">
+              Novembro/2026 até Dezembro/2027
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs sm:text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider border-b border-slate-200">
+                <tr id="projection-table-header">
+                  <!-- Injected via JS -->
+                </tr>
+              </thead>
+              <tbody id="projection-table-body" class="divide-y divide-slate-100 font-medium text-slate-700">
+                <!-- Injected via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+
+      <!-- ========================================== -->
+      <!-- ABA 4: TERCEIROS & EMPRÉSTIMOS             -->
+      <!-- ========================================== -->
+      <section id="tab-thirdparty" class="hidden space-y-4 animate-fade-in">
+        
+        <!-- Banner Explicativo -->
+        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-700 flex items-center justify-center text-lg flex-shrink-0">
+              <i class="fa-solid fa-handshake"></i>
+            </div>
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-blue-900">
+                Controle de Terceiros &amp; Empréstimos Não-Operacionais
+              </h2>
+              <p class="text-xs sm:text-sm text-blue-800/80 mt-0.5">
+                Repasses de amigos, familiares e movimentações de empréstimos isolados da <strong>Receita Líquida Real</strong> do casal para não distorcer o custo de vida mensal.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 KPIs de Terceiros -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">A Receber de Terceiros</span>
+            <div id="thirdparty-receivables" class="text-xl sm:text-2xl font-bold font-display text-emerald-600">
+              R$ 0,00
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Créditos de amigos / familiares</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">A Pagar / Repasses</span>
+            <div id="thirdparty-payables" class="text-xl sm:text-2xl font-bold font-display text-rose-600">
+              R$ 0,00
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Empréstimos / Repasses pendentes</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">Saldo Líquido de Terceiros</span>
+            <div id="thirdparty-net" class="text-xl sm:text-2xl font-bold font-display text-blue-600">
+              R$ 0,00
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Recebíveis - Repasses</p>
+          </div>
+        </div>
+
+        <!-- Action & Table -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900 font-display">Movimentações de Terceiros no Mês</h3>
+            <button type="button" onclick="openTransactionModal('terceiros')" class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-plus text-xs"></i>
+              <span>Novo Repasse / Empréstimo</span>
+            </button>
+          </div>
+
+          <div id="thirdparty-transactions-list" class="divide-y divide-slate-100">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+      </section>
+
+
+      <!-- ========================================== -->
+      <!-- ABA 5: COMPARTILHAR & EXCEL / CONFIGS      -->
+      <!-- ========================================== -->
+      <section id="tab-settings" class="hidden space-y-6 animate-fade-in">
+        
+        <!-- EXPORTAÇÃO EXCEL (.XLSX) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-2xl flex-shrink-0 shadow-md shadow-emerald-600/20">
+                <i class="fa-solid fa-file-excel"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-slate-900 font-display">Exportação Completa para Planilha Excel (.xlsx)</h3>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Gere um arquivo Excel completo com 3 abas organizadas: <strong>Lancamentos</strong>, <strong>Resumo_Mensal</strong> e <strong>Cartoes_e_Dividas</strong>.
+                </p>
+              </div>
+            </div>
+            <button type="button" onclick="exportToExcel()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center gap-2 whitespace-nowrap self-stretch sm:self-auto justify-center">
+              <i class="fa-solid fa-download"></i>
+              <span>Baixar Planilha Excel</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          
+          <!-- BACKUP & RESTAURAÇÃO (.JSON) -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-base">
+                <i class="fa-solid fa-database"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display">Backup &amp; Restauração dos Dados</h3>
+                <p class="text-xs text-slate-500">Exporte ou importe todos os dados em formato JSON</p>
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-600">
+              Guarde uma cópia de segurança de todos os lançamentos, cartões cadastrados e limites de gastos.
+            </p>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              <button type="button" onclick="exportBackupJSON()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-file-arrow-down"></i>
+                <span>Exportar Backup (.json)</span>
+              </button>
+
+              <label class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-file-arrow-up"></i>
+                <span>Importar Backup (.json)</span>
+                <input type="file" id="import-json-file" accept=".json" onchange="importBackupJSON(event)" class="sr-only">
+              </label>
+            </div>
+          </div>
+
+          <!-- ALTERAÇÃO DO PIN COMPARTILHADO -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-base">
+                <i class="fa-solid fa-key"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display">PIN de Acesso Compartilhado</h3>
+                <p class="text-xs text-slate-500">Altere a senha de 4 dígitos do casal</p>
+              </div>
+            </div>
+
+            <form onsubmit="handleUpdatePin(event)" class="space-y-2.5 pt-1">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-500 mb-1">PIN Atual</label>
+                  <input type="password" id="pin-current" maxlength="4" placeholder="Ex: 2026" required class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-500 mb-1">Novo PIN (4 dígitos)</label>
+                  <input type="password" id="pin-new" maxlength="4" placeholder="Novo PIN" required class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+              </div>
+              <button type="submit" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-check text-xs"></i>
+                <span>Atualizar PIN do Casal</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- CONFIGURAÇÃO DO FIREBASE FIRESTORE EM TEMPO REAL -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl flex-shrink-0">
+                <i class="fa-solid fa-cloud-bolt"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-slate-900 font-display">Sincronização em Nuvem (Firebase Firestore)</h3>
+                <p class="text-xs text-slate-500">Sincronização automática em tempo real entre o celular do Victor e da Rafaela</p>
+              </div>
+            </div>
+            <div id="firebase-connection-pill" class="text-xs font-semibold px-2.5 py-1 rounded-full self-start sm:self-auto bg-slate-100 text-slate-600">
+              Local (Offline)
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-1.5">
+            <p class="font-semibold text-slate-800">
+              <i class="fa-solid fa-circle-info text-emerald-600 mr-1"></i>Como funciona a sincronização do casal:
+            </p>
+            <p>
+              Se o Firebase estiver configurado abaixo, <strong>toda alteração feita pelo Victor aparece instantaneamente no celular da Rafaela</strong> (e vice-versa) via <code>onSnapshot</code>.
+            </p>
+            <p>
+              Caso ainda não tenha configurado as chaves do Firebase, o sistema funciona perfeitamente em <strong>modo local (localStorage)</strong> com proteção dos dados.
+            </p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">
+                Cole o objeto de configuração do Firebase (JSON) ou preencha abaixo:
+              </label>
+              <textarea id="firebase-json-input" rows="3" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "messagingSenderId": "...", "appId": "..." }' class="w-full p-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="saveFirebaseConfig()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <span>Salvar &amp; Conectar Firebase</span>
+              </button>
+              <button type="button" onclick="testFirebaseConnection()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-wifi"></i>
+                <span>Testar Conexão</span>
+              </button>
+              <button type="button" onclick="resetToFactoryData()" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-xl text-xs active:scale-95 transition flex items-center gap-1.5 ml-auto">
+                <i class="fa-solid fa-rotate-left"></i>
+                <span>Restaurar Dados Padrão</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONFIGURAÇÃO DA IA GOOGLE GEMINI -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl flex-shrink-0">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-slate-900 font-display">Assistente Financeiro IA (Google Gemini)</h3>
+                <p class="text-xs text-slate-500">Conecte o Gemini para receber análises e dicas inteligentes personalizadas para suas contas</p>
+              </div>
+            </div>
+            <div id="gemini-status-pill" class="text-xs font-semibold px-2.5 py-1 rounded-full self-start sm:self-auto bg-slate-100 text-slate-600">
+              Modo Offline / Heurístico
+            </div>
+          </div>
+
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-900 space-y-1.5">
+            <p class="font-semibold text-emerald-950 flex items-center gap-1.5">
+              <span>🐾</span> <span>Como funciona a Mia (IA do casal):</span>
+            </p>
+            <p>
+              A assistente lê em tempo real os seus números (Receita R$ 6.460, Contas Fixas R$ 3.047, Faturas R$ 1.370, Saldo Livre R$ 2.043 e Cofre de Dívidas R$ 33.422) para sugerir cortes estratégicos, economias com os gatos e planos para quitar o cofre mais rápido.
+            </p>
+            <p>
+              Você pode obter uma chave gratuita em menos de 1 minuto no <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="underline font-bold text-emerald-800">Google AI Studio</a>.
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-xs font-semibold text-slate-700">Chave de API do Google Gemini (API Key):</label>
+            <div class="flex gap-2">
+              <div class="relative flex-1">
+                <input type="password" id="gemini-api-key-settings-input" placeholder="Cole sua chave AIzaSy..." class="w-full py-2 px-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <button type="button" onclick="saveGeminiApiKeyFromSettings()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+                <i class="fa-solid fa-floppy-disk text-xs"></i>
+                <span>Salvar Chave</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+
+    <!-- ========================================== -->
+    <!-- 3. BOTTOM NAVIGATION (MOBILE-FIRST)        -->
+    <!-- ========================================== -->
+    <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 nav-bottom-bar shadow-lg">
+      <div class="grid grid-cols-5 h-14">
+        <!-- Tab 1: Dashboard -->
+        <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600">
+          <i class="fa-solid fa-chart-pie text-base"></i>
+          <span class="text-[10px] font-semibold mt-0.5">Visão</span>
+        </button>
+
+        <!-- Tab 2: Extrato -->
+        <button type="button" onclick="switchTab('transactions')" id="nav-mobile-transactions" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
+          <i class="fa-solid fa-list-check text-base"></i>
+          <span class="text-[10px] font-medium mt-0.5">Extrato</span>
+        </button>
+
+        <!-- Tab 3: Cartões -->
+        <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
+          <i class="fa-solid fa-credit-card text-base"></i>
+          <span class="text-[10px] font-medium mt-0.5">Cartões</span>
+        </button>
+
+        <!-- Tab 4: Terceiros -->
+        <button type="button" onclick="switchTab('thirdparty')" id="nav-mobile-thirdparty" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
+          <i class="fa-solid fa-handshake text-base"></i>
+          <span class="text-[10px] font-medium mt-0.5">Terceiros</span>
+        </button>
+
+        <!-- Tab 5: Ajustes -->
+        <button type="button" onclick="switchTab('settings')" id="nav-mobile-settings" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
+          <i class="fa-solid fa-gear text-base"></i>
+          <span class="text-[10px] font-medium mt-0.5">Ajustes</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+
+  <!-- ========================================== -->
+  <!-- 4. MODAIS E FORMULÁRIOS                    -->
+  <!-- ========================================== -->
+
+  <!-- MODAL: NOVO / EDITAR LANÇAMENTO -->
+  <div id="modal-transaction" class="fixed inset-0 z-50 hidden bg-slate-900/60 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 sm:p-6 my-auto animate-fade-in relative max-h-[92vh] overflow-y-auto">
+      
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-base">
+            <i class="fa-solid fa-plus" id="transaction-modal-icon"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 font-display" id="transaction-modal-title">Novo Lançamento</h3>
+            <p class="text-xs text-slate-400">Adicione uma despesa, receita ou movimentação</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeTransactionModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveTransaction(event)" class="space-y-4">
+        <input type="hidden" id="tx-id">
+
+        <!-- Tipo Selector (Despesa, Receita, Terceiros) -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Tipo de Movimentação</label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="tx-tipo" value="despesa" checked onchange="onTxTypeChange('despesa')" class="peer sr-only">
+              <div class="p-2.5 rounded-xl border-2 border-slate-200 peer-checked:border-rose-500 peer-checked:bg-rose-50/50 peer-checked:text-rose-700 text-slate-600 text-xs font-bold text-center transition flex flex-col items-center gap-1">
+                <i class="fa-solid fa-arrow-trend-down"></i>
+                <span>Despesa</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="tx-tipo" value="receita" onchange="onTxTypeChange('receita')" class="peer sr-only">
+              <div class="p-2.5 rounded-xl border-2 border-slate-200 peer-checked:border-emerald-500 peer-checked:bg-emerald-50/50 peer-checked:text-emerald-700 text-slate-600 text-xs font-bold text-center transition flex flex-col items-center gap-1">
+                <i class="fa-solid fa-arrow-trend-up"></i>
+                <span>Receita</span>
+              </div>
+            </label>
+
+            <label class="cursor-pointer">
+              <input type="radio" name="tx-tipo" value="terceiros" onchange="onTxTypeChange('terceiros')" class="peer sr-only">
+              <div class="p-2.5 rounded-xl border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50/50 peer-checked:text-blue-700 text-slate-600 text-xs font-bold text-center transition flex flex-col items-center gap-1">
+                <i class="fa-solid fa-handshake"></i>
+                <span>Terceiros</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Valor & Mês Inicial -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Valor (R$)</label>
+            <div class="relative">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
+                R$
+              </span>
+              <input type="number" step="0.01" min="0.01" id="tx-valor" placeholder="0,00" required class="w-full pl-9 pr-3 py-2 text-sm font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Mês de Referência</label>
+            <select id="tx-mes" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <!-- Populated by JS -->
+            </select>
+          </div>
+        </div>
+
+        <!-- Descrição -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Descrição</label>
+          <input type="text" id="tx-descricao" placeholder="Ex: Ração dos gatos, Supermercado, Aluguel..." required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+        </div>
+
+        <!-- Categoria & Responsável -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Categoria</label>
+            <select id="tx-categoria" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="Pets / Gatos">🐾 Pets / Gatos (Geral)</option>
+              <option value="Pets / Gatos: Ração">🐱 Gatos: Ração</option>
+              <option value="Pets / Gatos: Areia">🐱 Gatos: Areia Higiênica</option>
+              <option value="Pets / Gatos: Veterinário">🩺 Gatos: Veterinário &amp; Remédios</option>
+              <option value="Mercado">🛒 Mercado &amp; Feira</option>
+              <option value="Moradia">🏠 Moradia / Aluguel / Condomínio</option>
+              <option value="Contas de Consumo">💡 Luz, Água, Internet, Gás</option>
+              <option value="Delivery">🛵 Delivery / Lanches</option>
+              <option value="Lazer">🍿 Lazer / Cinema / Passeios</option>
+              <option value="Transporte">🚗 Transporte / Combustível / Uber</option>
+              <option value="Saúde">💊 Saúde &amp; Farmácia</option>
+              <option value="Salário Victor">💼 Salário Victor</option>
+              <option value="Salário Rafaela">💼 Salário Rafaela</option>
+              <option value="Terceiros / Empréstimos">🤝 Terceiros / Empréstimos</option>
+              <option value="Outros">📦 Outros Gastos</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Responsável / Centro</label>
+            <select id="tx-responsavel" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="Casa">🏡 Casa (Compartilhado)</option>
+              <option value="Gatos">🐾 Gatos (Victor &amp; Rafaela)</option>
+              <option value="Victor">🧔 Victor</option>
+              <option value="Rafaela">👩 Rafaela</option>
+              <option value="Terceiros">🤝 Terceiros</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Forma de Pagamento (Carrega Dinamicamente Pix, Dinheiro e Cartões Ativos) -->
+        <div id="tx-payment-group">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Forma de Pagamento</label>
+          <select id="tx-formapagamento" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            <option value="pix">⚡ Pix</option>
+            <option value="dinheiro">💵 Dinheiro / Débito</option>
+            <!-- Cartões Ativos injetados aqui -->
+          </select>
+          <p class="text-[11px] text-slate-400 mt-1">Apenas cartões com status <strong>Ativo</strong> aparecem nesta lista.</p>
+        </div>
+
+        <!-- Parcelamento Automático (1x a 12x) -->
+        <div id="tx-installment-group" class="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <i class="fa-solid fa-calendar-days text-emerald-600"></i>
+              <span>Parcelamento Automático</span>
+            </label>
+            <select id="tx-parcelas" onchange="updateInstallmentPreview()" class="py-1 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="1">1x (À vista)</option>
+              <option value="2">2x</option>
+              <option value="3">3x</option>
+              <option value="4">4x</option>
+              <option value="5">5x</option>
+              <option value="6">6x</option>
+              <option value="7">7x</option>
+              <option value="8">8x</option>
+              <option value="9">9x</option>
+              <option value="10">10x</option>
+              <option value="11">11x</option>
+              <option value="12">12x</option>
+            </select>
+          </div>
+          <p id="tx-installment-preview" class="text-[11px] text-slate-500">
+            Lançamento único no mês selecionado.
+          </p>
+        </div>
+
+        <!-- Buttons -->
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeTransactionModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+            Cancelar
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center gap-2">
+            <i class="fa-solid fa-check"></i>
+            <span>Salvar Lançamento</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- MODAL: NOVO / EDITAR CARTÃO -->
+  <div id="modal-card" class="fixed inset-0 z-50 hidden bg-slate-900/60 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 sm:p-6 my-auto animate-fade-in relative max-h-[92vh] overflow-y-auto">
+      
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-base">
+            <i class="fa-solid fa-credit-card"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 font-display" id="card-modal-title">Configurar Cartão</h3>
+            <p class="text-xs text-slate-400">Edite ou cadastre um novo cartão</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeCardModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveCard(event)" class="space-y-4">
+        <input type="hidden" id="card-id">
+
+        <!-- Nome do Cartão -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nome do Cartão / Empréstimo</label>
+          <input type="text" id="card-nome" placeholder="Ex: Mercado Pago, Nubank, Santander..." required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+        </div>
+
+        <!-- Titular & Status -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Titular / Dono</label>
+            <select id="card-titular" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="Victor">Victor</option>
+              <option value="Rafaela">Rafaela</option>
+              <option value="Casa">Casa</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Status Operacional</label>
+            <select id="card-status" onchange="onCardStatusChange(this.value)" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="ativo">🟢 Ativo (No Fluxo)</option>
+              <option value="pausado">🟠 Pausado (No Cofre)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Limite / Saldo de Referência -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1" id="card-balance-label">
+            Saldo de Referência / Limite (R$)
+          </label>
+          <input type="number" step="0.01" min="0" id="card-saldo" placeholder="0,00" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+          <p class="text-[11px] text-slate-400 mt-1" id="card-balance-hint">
+            Para cartões pausados, representa o valor congelado no cofre de regularização.
+          </p>
+        </div>
+
+        <!-- Cor do Cartão -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Cor do Cartão</label>
+          <div class="flex items-center gap-2">
+            <input type="color" id="card-cor" value="#009EE3" class="w-10 h-10 p-0 rounded-xl border border-slate-200 cursor-pointer overflow-hidden">
+            <div class="flex gap-1.5 flex-wrap">
+              <button type="button" onclick="setCardColor('#009EE3')" class="w-6 h-6 rounded-full bg-[#009EE3] border border-white shadow-sm"></button>
+              <button type="button" onclick="setCardColor('#F37021')" class="w-6 h-6 rounded-full bg-[#F37021] border border-white shadow-sm"></button>
+              <button type="button" onclick="setCardColor('#EC0000')" class="w-6 h-6 rounded-full bg-[#EC0000] border border-white shadow-sm"></button>
+              <button type="button" onclick="setCardColor('#820AD1')" class="w-6 h-6 rounded-full bg-[#820AD1] border border-white shadow-sm"></button>
+              <button type="button" onclick="setCardColor('#FF7A00')" class="w-6 h-6 rounded-full bg-[#FF7A00] border border-white shadow-sm"></button>
+              <button type="button" onclick="setCardColor('#059669')" class="w-6 h-6 rounded-full bg-[#059669] border border-white shadow-sm"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Observação -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Observações / Motivo da Pausa</label>
+          <input type="text" id="card-obs" placeholder="Ex: Cartão titular do Victor, pausado para renegociação futura..." class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+        </div>
+
+        <!-- Seção: Fatura em Aberto / Parcelamento Inicial (Ex: Inter 12x de R$ 282,23) -->
+        <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-2.5">
+          <div class="flex items-center gap-2">
+            <input type="checkbox" id="card-has-installments" onchange="toggleCardInstallmentFields(this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+            <label for="card-has-installments" class="text-xs font-bold text-indigo-950 cursor-pointer">
+              Possui fatura em aberto parcelada? (Ex: 12x de R$ 282,23)
+            </label>
+          </div>
+
+          <div id="card-installments-fields" class="hidden space-y-2.5 pt-2 border-t border-indigo-200/80">
+            <div>
+              <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Descrição do Parcelamento / Fatura</label>
+              <input type="text" id="card-installments-desc" placeholder="Ex: Fatura Parcelada Inter, Compras em Aberto..." class="w-full py-1.5 px-2.5 text-xs bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Valor da Parcela (R$)</label>
+                <div class="relative">
+                  <span class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400 font-bold text-[11px]">R$</span>
+                  <input type="number" step="0.01" min="0.01" id="card-installments-val" oninput="updateCardInstallmentPreview()" placeholder="Ex: 282,23" class="w-full pl-7 pr-2 py-1.5 text-xs font-bold text-slate-800 bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Qtd de Parcelas</label>
+                <input type="number" min="1" max="48" id="card-installments-qty" value="12" oninput="updateCardInstallmentPreview()" class="w-full py-1.5 px-2.5 text-xs font-bold text-slate-800 bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Mês de Início</label>
+                <select id="card-installments-start" onchange="updateCardInstallmentPreview()" class="w-full py-1.5 px-2 text-xs bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+                  <!-- Populated by JS -->
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Categoria</label>
+                <select id="card-installments-cat" class="w-full py-1.5 px-2 text-xs bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="Outros">Outros</option>
+                  <option value="Moradia">Moradia</option>
+                  <option value="Pets / Gatos">Pets / Gatos</option>
+                  <option value="Mercado">Mercado</option>
+                  <option value="Lazer">Lazer</option>
+                  <option value="Transporte">Transporte</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Preview box -->
+            <div class="p-2 rounded-xl bg-white/90 border border-indigo-100 text-[11px] text-indigo-800 space-y-1">
+              <p id="card-installments-preview" class="font-medium">
+                Informe o valor e a quantidade de parcelas.
+              </p>
+              <button type="button" onclick="applyInstallmentTotalToBalance()" class="text-[10px] text-indigo-600 hover:text-indigo-800 underline font-semibold cursor-pointer">
+                Usar total das parcelas como saldo de referência do cartão
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Buttons -->
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <button type="button" id="card-delete-btn" onclick="handleDeleteCard()" class="text-xs font-semibold text-rose-600 hover:text-rose-700 hidden">
+            Excluir Cartão
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="closeCardModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+              Cancelar
+            </button>
+            <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 active:scale-95 transition flex items-center gap-2">
+              <i class="fa-solid fa-check"></i>
+              <span>Salvar Cartão</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- MODAL: AJUSTE DE TETOS MENSAIS -->
+  <div id="modal-budgets" class="fixed inset-0 z-50 hidden bg-slate-900/60 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 sm:p-6 my-auto animate-fade-in relative">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">🎯</span>
+          <h3 class="text-base font-bold text-slate-900 font-display">Ajustar Tetos Mensais</h3>
+        </div>
+        <button type="button" onclick="closeBudgetsModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveBudgets(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">🐾 Pets / Gatos (Ração, Areia, Vet)</label>
+          <input type="number" step="10" min="0" id="budget-input-pets" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">🛒 Supermercado &amp; Feira</label>
+          <input type="number" step="10" min="0" id="budget-input-mercado" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">🛵 Delivery &amp; Lanches</label>
+          <input type="number" step="10" min="0" id="budget-input-delivery" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">🍿 Lazer &amp; Passeios</label>
+          <input type="number" step="10" min="0" id="budget-input-lazer" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeBudgetsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+            Cancelar
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+            Salvar Tetos
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- MODAL: AJUSTAR FATURA MANUALMENTE -->
+  <div id="modal-edit-invoice" class="fixed inset-0 z-50 hidden bg-slate-900/60 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 sm:p-6 my-auto animate-fade-in relative max-h-[92vh] overflow-y-auto">
+      
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-file-invoice-dollar"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 font-display">Ajustar Fatura Manualmente</h3>
+            <p class="text-xs text-slate-400">Altere ou corrija o valor da fatura do cartão</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeInvoiceEditModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <!-- Card Banner Info -->
+      <div id="edit-invoice-card-banner" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between mb-4">
+        <div class="flex items-center gap-2.5">
+          <span id="edit-invoice-card-color-dot" class="w-3.5 h-3.5 rounded-full bg-indigo-500"></span>
+          <div>
+            <h4 id="edit-invoice-card-name" class="text-sm font-bold text-slate-900">Nome do Cartão</h4>
+            <p id="edit-invoice-card-sub" class="text-[11px] text-slate-500">Titular: Victor • Status: Ativo</p>
+          </div>
+        </div>
+        <span id="edit-invoice-current-badge" class="text-xs font-bold font-mono px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-indigo-700">
+          Atual: R$ 0,00
+        </span>
+      </div>
+
+      <form onsubmit="handleSaveManualInvoice(event)" class="space-y-4">
+        <input type="hidden" id="edit-invoice-card-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- Mês -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Mês da Fatura</label>
+            <select id="edit-invoice-month" onchange="onInvoiceMonthSelectChange()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <!-- Populated by JS -->
+            </select>
+          </div>
+
+          <!-- Novo Valor -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Novo Valor da Fatura (R$)</label>
+            <div class="relative">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">R$</span>
+              <input type="number" step="0.01" min="0" id="edit-invoice-val" placeholder="0,00" required class="w-full pl-9 pr-3 py-2 text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+            </div>
+          </div>
+        </div>
+
+        <!-- Opção de Repetir nos Meses Seguintes -->
+        <div class="p-3 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-2">
+          <div class="flex items-center gap-2">
+            <input type="checkbox" id="edit-invoice-repeat-check" onchange="toggleRepeatMonthsInput(this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+            <label for="edit-invoice-repeat-check" class="text-xs font-semibold text-indigo-950 cursor-pointer">
+              Aplicar este mesmo valor para os meses seguintes
+            </label>
+          </div>
+          <div id="edit-invoice-repeat-group" class="hidden flex items-center gap-2 pt-1">
+            <span class="text-xs text-indigo-800">Repetir pelos próximos:</span>
+            <input type="number" min="1" max="24" id="edit-invoice-repeat-qty" value="3" class="w-16 py-1 px-2 text-xs font-bold bg-white border border-indigo-200 rounded-lg text-center outline-none">
+            <span class="text-xs text-indigo-800">meses</span>
+          </div>
+        </div>
+
+        <!-- Grade de Ajuste Rápido de Todos os Meses (Collapsible) -->
+        <div class="pt-1">
+          <button type="button" onclick="toggleAllMonthsInvoiceGrid()" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-table-list" id="grid-toggle-icon"></i>
+            <span id="grid-toggle-text">Ver / Ajustar Todas as Faturas Mês a Mês</span>
+          </button>
+
+          <div id="grid-all-invoices-container" class="hidden mt-3 p-3 bg-slate-50 rounded-2xl border border-slate-200 max-h-56 overflow-y-auto space-y-2">
+            <p class="text-[11px] text-slate-500 mb-2">Digite o valor desejado em cada mês e clique em "Salvar Todas as Faturas":</p>
+            <div id="grid-all-invoices-list" class="space-y-1.5">
+              <!-- Injected by JS -->
+            </div>
+            <button type="button" onclick="saveAllMonthsGridInvoices()" class="w-full mt-2 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs active:scale-95 transition">
+              Salvar Todas as Faturas da Grade
+            </button>
+          </div>
+        </div>
+
+        <!-- Modal Actions -->
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeInvoiceEditModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+            Cancelar
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 active:scale-95 transition flex items-center gap-2">
+            <i class="fa-solid fa-check"></i>
+            <span>Salvar Valor da Fatura</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- ==================== FLOATING AI CHAT BUTTON ==================== -->
+  <button id="btn-open-ai-chat" onclick="toggleAIChatModal()" class="fixed bottom-5 right-5 z-40 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 hover:from-indigo-700 hover:to-pink-600 text-white p-3.5 sm:p-4 rounded-full shadow-xl hover:shadow-indigo-500/30 active:scale-95 transition-all flex items-center gap-2.5 group">
+    <div class="relative">
+      <i class="fa-solid fa-cat text-lg sm:text-xl"></i>
+      <span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 border-2 border-indigo-600 rounded-full animate-ping"></span>
+      <span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 border-2 border-indigo-600 rounded-full"></span>
+    </div>
+    <span class="hidden sm:inline font-bold text-xs tracking-wide">Mia IA • Consultora</span>
+  </button>
+
+  <!-- ==================== AI CHAT DRAWER / WINDOW ==================== -->
+  <div id="ai-chat-window" class="fixed bottom-20 right-3 sm:right-6 w-[95vw] sm:w-[420px] max-w-[430px] h-[580px] max-h-[82vh] bg-white rounded-3xl shadow-2xl border border-indigo-100 flex flex-col z-50 overflow-hidden transition-all duration-300 transform scale-95 opacity-0 pointer-events-none">
+    
+    <!-- Chat Header -->
+    <div class="bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 text-white px-4 py-3 sm:py-3.5 flex items-center justify-between shrink-0 shadow-md">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-inner">
+          <i class="fa-solid fa-cat text-xl"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="font-black text-sm text-white">Mia — Consultora IA</h3>
+            <span class="bg-emerald-400/20 text-emerald-300 text-[10px] font-black px-1.5 py-0.5 rounded-full border border-emerald-400/30 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini
+            </span>
+          </div>
+          <p class="text-[11px] text-indigo-100/80 leading-tight">Dicas inteligentes para Victor & Rafaela</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="openGeminiKeyModal()" title="Configurar API Key do Gemini" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 hover:text-white flex items-center justify-center transition">
+          <i class="fa-solid fa-key text-xs"></i>
+        </button>
+        <button type="button" onclick="clearAIChatHistory()" title="Limpar conversa" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 hover:text-white flex items-center justify-center transition">
+          <i class="fa-solid fa-rotate-right text-xs"></i>
+        </button>
+        <button type="button" onclick="toggleAIChatModal(false)" title="Fechar chat" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 hover:text-white flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Active Financial Context Bar -->
+    <div id="ai-context-bar" class="bg-indigo-50/80 border-b border-indigo-100 px-3.5 py-2 flex items-center justify-between text-[11px] text-indigo-800 shrink-0">
+      <div class="flex items-center gap-1.5 truncate">
+        <i class="fa-solid fa-chart-pie text-indigo-500"></i>
+        <span class="font-bold" id="ai-context-month">Mês Atual</span>:
+        <span class="text-slate-600 truncate" id="ai-context-summary">Calculando saldo livre...</span>
+      </div>
+      <button onclick="refreshAIChatContext()" class="text-indigo-600 hover:text-indigo-900 font-semibold flex items-center gap-1 text-[10px] shrink-0 ml-2">
+        <i class="fa-solid fa-arrows-rotate text-[9px]"></i> Atualizar
+      </button>
+    </div>
+
+    <!-- Chat Quick Suggestions Chips -->
+    <div class="px-3 py-2 bg-slate-50/60 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-[11px]">
+      <button type="button" onclick="handleQuickPrompt('Qual o diagnóstico das contas do casal deste mês?')" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-600 font-semibold transition active:scale-95 shadow-2xs">
+        📊 Diagnóstico do Mês
+      </button>
+      <button type="button" onclick="handleQuickPrompt('Como podemos acelerar a quitação do Cofre de Dívidas?')" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-600 font-semibold transition active:scale-95 shadow-2xs">
+        🛡️ Quitar Cofre Dívidas
+      </button>
+      <button type="button" onclick="handleQuickPrompt('Dicas práticas para economizar com os 5 gatos sem perder qualidade')" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-600 font-semibold transition active:scale-95 shadow-2xs">
+        🐾 Economia Gatos
+      </button>
+      <button type="button" onclick="handleQuickPrompt('O que fazer com o Saldo Livre deste mês?')" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-600 font-semibold transition active:scale-95 shadow-2xs">
+        💰 Onde alocar Saldo Livre?
+      </button>
+    </div>
+
+    <!-- Chat Messages Scroll Area -->
+    <div id="ai-chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs bg-slate-50/30">
+      <!-- Welcome Message from Mia -->
+      <div class="flex gap-2.5 items-start">
+        <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm text-[11px]">
+          <i class="fa-solid fa-cat"></i>
+        </div>
+        <div class="bg-white border border-indigo-100/80 p-3.5 rounded-2xl rounded-tl-sm text-slate-700 shadow-2xs max-w-[85%] space-y-1.5 leading-relaxed">
+          <p class="font-bold text-indigo-950">Miau! Olá Victor & Rafaela! 🐾</p>
+          <p>Sou a <strong>Mia</strong>, a consultora financeira inteligente de vocês (e protetora do orçamento dos bichanos!).</p>
+          <p>Tenho acesso em tempo real ao orçamento mensal, aos cartões ativos, ao cofre de regularização e aos gastos com ração e areia. Em que posso ajudar hoje?</p>
+          <div class="pt-1 text-[10px] text-slate-600">
+            Dica: clique em uma das sugestões acima ou digite sua dúvida!
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Typing Indicator (hidden by default) -->
+    <div id="ai-chat-typing" class="hidden px-4 py-1.5 bg-slate-50/50 flex items-center gap-2 text-[11px] text-slate-600 shrink-0">
+      <div class="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[9px]">
+        <i class="fa-solid fa-cat"></i>
+      </div>
+      <span>Mia está analisando suas contas...</span>
+      <div class="chat-typing-dots flex gap-1 ml-1">
+        <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce"></span>
+        <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay: 0.2s"></span>
+        <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay: 0.4s"></span>
+      </div>
+    </div>
+
+    <!-- Chat Input Area -->
+    <div class="p-3 bg-white border-t border-slate-100 shrink-0">
+      <form id="ai-chat-form" onsubmit="handleAIChatSubmit(event)" class="flex items-center gap-2">
+        <input 
+          type="text" 
+          id="ai-chat-input" 
+          placeholder="Ex: Como economizar R$ 300 este mês?..." 
+          class="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none transition"
+          autocomplete="off"
+        />
+        <button 
+          type="submit" 
+          id="ai-chat-send-btn" 
+          class="w-10 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shrink-0 active:scale-95 shadow-md shadow-indigo-600/20 transition disabled:opacity-50"
+        >
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+        </button>
+      </form>
+      <div class="flex items-center justify-between pt-2 px-1 text-[10px] text-slate-600">
+        <span class="flex items-center gap-1">
+          <i class="fa-solid fa-shield-halved text-emerald-600"></i> Seus dados ficam protegidos
+        </span>
+        <button type="button" onclick="openGeminiKeyModal()" class="text-indigo-600 hover:underline">
+          <span id="ai-key-status-text">Chave Gemini ativa</span>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ==================== MODAL: CONFIGURAR API KEY GEMINI ==================== -->
+  <div id="modal-gemini-key" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden transform transition-all animate-in fade-in zoom-in duration-200">
+      
+      <!-- Modal Header -->
+      <div class="bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 p-5 text-white flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white">
+            <i class="fa-solid fa-brain text-xl"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-base text-white">Chave de API do Gemini</h3>
+            <p class="text-xs text-indigo-100/90">Inteligência Artificial Google para suas finanças</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeGeminiKeyModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 sm:p-6 space-y-4 text-xs sm:text-sm text-slate-600">
+        <div class="p-3 bg-indigo-50 border border-indigo-100 rounded-2xl space-y-1.5">
+          <div class="font-bold text-indigo-950 flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-info text-indigo-600"></i>
+            <span>Como obter sua chave gratuita?</span>
+          </div>
+          <p class="text-[11px] text-indigo-900 leading-relaxed">
+            1. Acesse o <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="font-bold underline text-indigo-700 hover:text-indigo-900">Google AI Studio</a> com sua conta Google.<br>
+            2. Clique em <strong>"Get API key"</strong> / <strong>"Create API key"</strong>.<br>
+            3. Cole a chave abaixo. O uso comum do Gemini 2.5 Flash é 100% gratuito.
+          </p>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1.5">Sua Chave de API (Google Gemini)</label>
+          <div class="relative">
+            <input 
+              type="password" 
+              id="modal-gemini-input" 
+              placeholder="AIzaSy..." 
+              class="w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none transition"
+            />
+            <button 
+              type="button" 
+              onclick="toggleGeminiKeyVisibility()" 
+              class="absolute right-3 top-2.5 text-slate-600 hover:text-slate-600"
+            >
+              <i id="gemini-eye-icon" class="fa-solid fa-eye text-xs"></i>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-600 mt-1">A chave é salva apenas no seu navegador (<span class="font-mono">localStorage</span>) e nunca enviada para servidores de terceiros.</p>
+        </div>
+
+        <div class="flex items-center justify-between pt-2">
+          <button 
+            type="button" 
+            onclick="clearGeminiApiKey()" 
+            class="text-rose-600 hover:text-rose-700 font-semibold text-xs transition"
+          >
+            Remover chave salva
+          </button>
+          <div class="flex gap-2">
+            <button 
+              type="button" 
+              onclick="closeGeminiKeyModal()" 
+              class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
+            >
+              Cancelar
+            </button>
+            <button 
+              type="button" 
+              onclick="saveGeminiApiKeyFromModal()" 
+              class="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 active:scale-95 transition flex items-center gap-1.5"
+            >
+              <i class="fa-solid fa-check"></i>
+              <span>Salvar Chave</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container"></div>
+
+
+  <!-- Application Core Script -->
+  <script src="app.js"></script>
+</body>
+</html>

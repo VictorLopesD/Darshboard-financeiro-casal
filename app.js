@@ -1,0 +1,8186 @@
+/**
+ * Finanças Casal & Gatos - Victor & Rafaela
+ * Aplicação Web PWA Completa & Sincronizada em Tempo Real
+ */
+
+// ============================================================
+// 1. CONFIGURAÇÕES, ESTADO GLOBAL E CONSTANTES
+// ============================================================
+
+const APP_STORAGE_KEY = 'financas_casal_gatos_db_v1';
+const FIREBASE_CONFIG_KEY = 'financas_casal_firebase_cfg';
+const SESSION_USER_KEY = 'financas_current_user';
+const SESSION_UNLOCKED_KEY = 'financas_is_unlocked';
+
+// Configuração padrão do Firebase Firestore do Casal
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAyT_QhRi1HZf3nsasVCwzDVpZWP6HDx3w",
+  authDomain: "dashboard-financeiro-casal.firebaseapp.com",
+  projectId: "dashboard-financeiro-casal",
+  storageBucket: "dashboard-financeiro-casal.firebasestorage.app",
+  messagingSenderId: "1081739463613",
+  appId: "1:1081739463613:web:02916051495917b745a0d4",
+  measurementId: "G-PXHXLCV85D"
+};
+
+// Meses permitidos na navegação: Nov/2026 até Dez/2027 (14 meses)
+const MONTHS_LIST = [
+  {
+    "id": "2026-07",
+    "label": "Julho / 2026",
+    "short": "Jul/26"
+  },
+  {
+    "id": "2026-08",
+    "label": "Agosto / 2026",
+    "short": "Ago/26"
+  },
+  {
+    "id": "2026-09",
+    "label": "Setembro / 2026",
+    "short": "Set/26"
+  },
+  {
+    "id": "2026-10",
+    "label": "Outubro / 2026",
+    "short": "Out/26"
+  },
+  {
+    "id": "2026-11",
+    "label": "Novembro / 2026",
+    "short": "Nov/26"
+  },
+  {
+    "id": "2026-12",
+    "label": "Dezembro / 2026",
+    "short": "Dez/26"
+  },
+  {
+    "id": "2027-01",
+    "label": "Janeiro / 2027",
+    "short": "Jan/27"
+  },
+  {
+    "id": "2027-02",
+    "label": "Fevereiro / 2027",
+    "short": "Fev/27"
+  },
+  {
+    "id": "2027-03",
+    "label": "Março / 2027",
+    "short": "Mar/27"
+  },
+  {
+    "id": "2027-04",
+    "label": "Abril / 2027",
+    "short": "Abr/27"
+  },
+  {
+    "id": "2027-05",
+    "label": "Maio / 2027",
+    "short": "Mai/27"
+  },
+  {
+    "id": "2027-06",
+    "label": "Junho / 2027",
+    "short": "Jun/27"
+  },
+  {
+    "id": "2027-07",
+    "label": "Julho / 2027",
+    "short": "Jul/27"
+  },
+  {
+    "id": "2027-08",
+    "label": "Agosto / 2027",
+    "short": "Ago/27"
+  },
+  {
+    "id": "2027-09",
+    "label": "Setembro / 2027",
+    "short": "Set/27"
+  },
+  {
+    "id": "2027-10",
+    "label": "Outubro / 2027",
+    "short": "Out/27"
+  },
+  {
+    "id": "2027-11",
+    "label": "Novembro / 2027",
+    "short": "Nov/27"
+  },
+  {
+    "id": "2027-12",
+    "label": "Dezembro / 2027",
+    "short": "Dez/27"
+  }
+];
+
+// Dados iniciais padrão (Modo Estabilização de Victor & Rafaela)
+const DEFAULT_DATABASE = {
+  "version": 2,
+  "pin": "2026",
+  "budgets": {
+    "pets": 280,
+    "mercado": 1200,
+    "delivery": 350,
+    "lazer": 200
+  },
+  "cards": [
+    {
+      "id": "c_mp",
+      "nome": "Mercado Pago",
+      "titular": "Victor",
+      "status": "ativo",
+      "limite": 5000,
+      "saldoReferencia": 7388.03,
+      "cor": "#009EE3",
+      "obs": "Dívida parcelada paga em dia (Total R$ 7.388,03)"
+    },
+    {
+      "id": "c_picpay",
+      "nome": "PicPay",
+      "titular": "Victor",
+      "status": "ativo",
+      "limite": 3500,
+      "saldoReferencia": 5283.54,
+      "cor": "#11C76F",
+      "obs": "Parcelamentos pagos em dia (Total R$ 5.283,54)"
+    },
+    {
+      "id": "c_pan",
+      "nome": "Pan / BMG",
+      "titular": "Rafaela",
+      "status": "ativo",
+      "limite": 2500,
+      "saldoReferencia": 1006.64,
+      "cor": "#F37021",
+      "obs": "Cartão Rafaela (Total R$ 1.006,64)"
+    },
+    {
+      "id": "c_san",
+      "nome": "Santander",
+      "titular": "Victor",
+      "status": "ativo",
+      "limite": 4000,
+      "saldoReferencia": 0,
+      "cor": "#EC0000",
+      "obs": "Cartão de reserva operacional"
+    },
+    {
+      "id": "c_nu_v",
+      "nome": "Nubank (Cartão & Empréstimo)",
+      "titular": "Victor",
+      "status": "pausado",
+      "saldoReferencia": 14889.74,
+      "cor": "#820AD1",
+      "obs": "Dívida pendente de regularização futura no cofre (R$ 14.889,74)"
+    },
+    {
+      "id": "c_inter",
+      "nome": "Banco Inter Casa",
+      "titular": "Rafaela",
+      "status": "pausado",
+      "saldoReferencia": 18532.54,
+      "cor": "#FF7A00",
+      "obs": "Dívida pendente de regularização futura no cofre (R$ 18.532,54)"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "tx_real_1",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-07",
+      "data": "2026-07-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_2",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-07",
+      "data": "2026-07-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_3",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-07",
+      "data": "2026-07-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_4",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-07",
+      "data": "2026-07-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_5",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-07",
+      "data": "2026-07-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_6",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-07",
+      "data": "2026-07-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_7",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-07",
+      "data": "2026-07-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_8",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-07",
+      "data": "2026-07-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_9",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-07",
+      "data": "2026-07-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_10",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-07",
+      "data": "2026-07-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_11",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-07",
+      "data": "2026-07-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_12",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-07",
+      "data": "2026-07-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_13",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-07",
+      "data": "2026-07-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_14",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-07",
+      "data": "2026-07-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_15",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-07",
+      "data": "2026-07-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_16",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-07",
+      "data": "2026-07-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_17",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-07",
+      "data": "2026-07-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_18",
+      "tipo": "despesa",
+      "valor": 972.88,
+      "mes": "2026-07",
+      "data": "2026-07-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_19",
+      "tipo": "despesa",
+      "valor": 1345.8,
+      "mes": "2026-07",
+      "data": "2026-07-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_20",
+      "tipo": "despesa",
+      "valor": 251.66,
+      "mes": "2026-07",
+      "data": "2026-07-12",
+      "descricao": "Fatura Pan / BMG Rafaela",
+      "categoria": "Outros",
+      "formaPagamento": "c_pan",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_21",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-08",
+      "data": "2026-08-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_22",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-08",
+      "data": "2026-08-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_23",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-08",
+      "data": "2026-08-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_24",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-08",
+      "data": "2026-08-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_25",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-08",
+      "data": "2026-08-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_26",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-08",
+      "data": "2026-08-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_27",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-08",
+      "data": "2026-08-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_28",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-08",
+      "data": "2026-08-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_29",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-08",
+      "data": "2026-08-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_30",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-08",
+      "data": "2026-08-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_31",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-08",
+      "data": "2026-08-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_32",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-08",
+      "data": "2026-08-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_33",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-08",
+      "data": "2026-08-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_34",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-08",
+      "data": "2026-08-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_35",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-08",
+      "data": "2026-08-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_36",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-08",
+      "data": "2026-08-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_37",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-08",
+      "data": "2026-08-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_38",
+      "tipo": "despesa",
+      "valor": 772.97,
+      "mes": "2026-08",
+      "data": "2026-08-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_39",
+      "tipo": "despesa",
+      "valor": 627.99,
+      "mes": "2026-08",
+      "data": "2026-08-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_40",
+      "tipo": "despesa",
+      "valor": 251.66,
+      "mes": "2026-08",
+      "data": "2026-08-12",
+      "descricao": "Fatura Pan / BMG Rafaela",
+      "categoria": "Outros",
+      "formaPagamento": "c_pan",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_41",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-09",
+      "data": "2026-09-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_42",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-09",
+      "data": "2026-09-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_43",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-09",
+      "data": "2026-09-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_44",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-09",
+      "data": "2026-09-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_45",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-09",
+      "data": "2026-09-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_46",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-09",
+      "data": "2026-09-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_47",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-09",
+      "data": "2026-09-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_48",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-09",
+      "data": "2026-09-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_49",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-09",
+      "data": "2026-09-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_50",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-09",
+      "data": "2026-09-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_51",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-09",
+      "data": "2026-09-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_52",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-09",
+      "data": "2026-09-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_53",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-09",
+      "data": "2026-09-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_54",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-09",
+      "data": "2026-09-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_55",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-09",
+      "data": "2026-09-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_56",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-09",
+      "data": "2026-09-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_57",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-09",
+      "data": "2026-09-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_58",
+      "tipo": "despesa",
+      "valor": 726.26,
+      "mes": "2026-09",
+      "data": "2026-09-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_59",
+      "tipo": "despesa",
+      "valor": 627.99,
+      "mes": "2026-09",
+      "data": "2026-09-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_60",
+      "tipo": "despesa",
+      "valor": 251.66,
+      "mes": "2026-09",
+      "data": "2026-09-12",
+      "descricao": "Fatura Pan / BMG Rafaela",
+      "categoria": "Outros",
+      "formaPagamento": "c_pan",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_61",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-10",
+      "data": "2026-10-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_62",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-10",
+      "data": "2026-10-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_63",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-10",
+      "data": "2026-10-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_64",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-10",
+      "data": "2026-10-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_65",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-10",
+      "data": "2026-10-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_66",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-10",
+      "data": "2026-10-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_67",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-10",
+      "data": "2026-10-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_68",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-10",
+      "data": "2026-10-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_69",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-10",
+      "data": "2026-10-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_70",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-10",
+      "data": "2026-10-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_71",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-10",
+      "data": "2026-10-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_72",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-10",
+      "data": "2026-10-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_73",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-10",
+      "data": "2026-10-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_74",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-10",
+      "data": "2026-10-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_75",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-10",
+      "data": "2026-10-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_76",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-10",
+      "data": "2026-10-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_77",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-10",
+      "data": "2026-10-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_78",
+      "tipo": "despesa",
+      "valor": 665.97,
+      "mes": "2026-10",
+      "data": "2026-10-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_79",
+      "tipo": "despesa",
+      "valor": 627.99,
+      "mes": "2026-10",
+      "data": "2026-10-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_80",
+      "tipo": "despesa",
+      "valor": 251.66,
+      "mes": "2026-10",
+      "data": "2026-10-12",
+      "descricao": "Fatura Pan / BMG Rafaela",
+      "categoria": "Outros",
+      "formaPagamento": "c_pan",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_81",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-11",
+      "data": "2026-11-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_82",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-11",
+      "data": "2026-11-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_83",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-11",
+      "data": "2026-11-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_84",
+      "tipo": "receita",
+      "valor": 870.27,
+      "mes": "2026-11",
+      "data": "2026-11-28",
+      "descricao": "1ª Parcela 13º Salário",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_85",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-11",
+      "data": "2026-11-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_86",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-11",
+      "data": "2026-11-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_87",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-11",
+      "data": "2026-11-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_88",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-11",
+      "data": "2026-11-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_89",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-11",
+      "data": "2026-11-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_90",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-11",
+      "data": "2026-11-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_91",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-11",
+      "data": "2026-11-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_92",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-11",
+      "data": "2026-11-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_93",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-11",
+      "data": "2026-11-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_94",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-11",
+      "data": "2026-11-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_95",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-11",
+      "data": "2026-11-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_96",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-11",
+      "data": "2026-11-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_97",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2026-11",
+      "data": "2026-11-20",
+      "descricao": "Licenciamento do Veículo",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_98",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-11",
+      "data": "2026-11-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_99",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-11",
+      "data": "2026-11-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_100",
+      "tipo": "despesa",
+      "valor": 646.19,
+      "mes": "2026-11",
+      "data": "2026-11-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_101",
+      "tipo": "despesa",
+      "valor": 627.99,
+      "mes": "2026-11",
+      "data": "2026-11-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_102",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2026-12",
+      "data": "2026-12-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_103",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2026-12",
+      "data": "2026-12-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_104",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2026-12",
+      "data": "2026-12-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_105",
+      "tipo": "receita",
+      "valor": 1329.73,
+      "mes": "2026-12",
+      "data": "2026-12-20",
+      "descricao": "2ª Parcela 13º Salário",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_106",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2026-12",
+      "data": "2026-12-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_107",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2026-12",
+      "data": "2026-12-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_108",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2026-12",
+      "data": "2026-12-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_109",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2026-12",
+      "data": "2026-12-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_110",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2026-12",
+      "data": "2026-12-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_111",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2026-12",
+      "data": "2026-12-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_112",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2026-12",
+      "data": "2026-12-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_113",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2026-12",
+      "data": "2026-12-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_114",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2026-12",
+      "data": "2026-12-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_115",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2026-12",
+      "data": "2026-12-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_116",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2026-12",
+      "data": "2026-12-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_117",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2026-12",
+      "data": "2026-12-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_118",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2026-12",
+      "data": "2026-12-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_119",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2026-12",
+      "data": "2026-12-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_120",
+      "tipo": "despesa",
+      "valor": 626.45,
+      "mes": "2026-12",
+      "data": "2026-12-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_121",
+      "tipo": "despesa",
+      "valor": 628.01,
+      "mes": "2026-12",
+      "data": "2026-12-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_122",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-01",
+      "data": "2027-01-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_123",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-01",
+      "data": "2027-01-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_124",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-01",
+      "data": "2027-01-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_125",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-01",
+      "data": "2027-01-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_126",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-01",
+      "data": "2027-01-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_127",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-01",
+      "data": "2027-01-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_128",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-01",
+      "data": "2027-01-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_129",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-01",
+      "data": "2027-01-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_130",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-01",
+      "data": "2027-01-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_131",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-01",
+      "data": "2027-01-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_132",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-01",
+      "data": "2027-01-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_133",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-01",
+      "data": "2027-01-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_134",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-01",
+      "data": "2027-01-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_135",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-01",
+      "data": "2027-01-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_136",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-01",
+      "data": "2027-01-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_137",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-01",
+      "data": "2027-01-11",
+      "descricao": "Parcela IPVA Automóvel",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_138",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-01",
+      "data": "2027-01-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_139",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-01",
+      "data": "2027-01-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_140",
+      "tipo": "despesa",
+      "valor": 577.21,
+      "mes": "2027-01",
+      "data": "2027-01-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_141",
+      "tipo": "despesa",
+      "valor": 265.93,
+      "mes": "2027-01",
+      "data": "2027-01-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_142",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-02",
+      "data": "2027-02-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_143",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-02",
+      "data": "2027-02-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_144",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-02",
+      "data": "2027-02-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_145",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-02",
+      "data": "2027-02-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_146",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-02",
+      "data": "2027-02-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_147",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-02",
+      "data": "2027-02-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_148",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-02",
+      "data": "2027-02-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_149",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-02",
+      "data": "2027-02-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_150",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-02",
+      "data": "2027-02-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_151",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-02",
+      "data": "2027-02-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_152",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-02",
+      "data": "2027-02-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_153",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-02",
+      "data": "2027-02-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_154",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-02",
+      "data": "2027-02-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_155",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-02",
+      "data": "2027-02-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_156",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-02",
+      "data": "2027-02-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_157",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-02",
+      "data": "2027-02-11",
+      "descricao": "Parcela IPVA Automóvel",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_158",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-02",
+      "data": "2027-02-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_159",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-02",
+      "data": "2027-02-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_160",
+      "tipo": "despesa",
+      "valor": 364.24,
+      "mes": "2027-02",
+      "data": "2027-02-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_161",
+      "tipo": "despesa",
+      "valor": 265.93,
+      "mes": "2027-02",
+      "data": "2027-02-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_162",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-03",
+      "data": "2027-03-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_163",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-03",
+      "data": "2027-03-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_164",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-03",
+      "data": "2027-03-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_165",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-03",
+      "data": "2027-03-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_166",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-03",
+      "data": "2027-03-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_167",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-03",
+      "data": "2027-03-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_168",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-03",
+      "data": "2027-03-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_169",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-03",
+      "data": "2027-03-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_170",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-03",
+      "data": "2027-03-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_171",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-03",
+      "data": "2027-03-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_172",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-03",
+      "data": "2027-03-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_173",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-03",
+      "data": "2027-03-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_174",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-03",
+      "data": "2027-03-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_175",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-03",
+      "data": "2027-03-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_176",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-03",
+      "data": "2027-03-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_177",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-03",
+      "data": "2027-03-11",
+      "descricao": "Parcela IPVA Automóvel",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_178",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-03",
+      "data": "2027-03-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_179",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-03",
+      "data": "2027-03-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_180",
+      "tipo": "despesa",
+      "valor": 280.27,
+      "mes": "2027-03",
+      "data": "2027-03-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_181",
+      "tipo": "despesa",
+      "valor": 265.91,
+      "mes": "2027-03",
+      "data": "2027-03-15",
+      "descricao": "Fatura PicPay (Parcelamentos Ativos)",
+      "categoria": "Outros",
+      "formaPagamento": "c_picpay",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_182",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-04",
+      "data": "2027-04-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_183",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-04",
+      "data": "2027-04-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_184",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-04",
+      "data": "2027-04-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_185",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-04",
+      "data": "2027-04-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_186",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-04",
+      "data": "2027-04-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_187",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-04",
+      "data": "2027-04-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_188",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-04",
+      "data": "2027-04-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_189",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-04",
+      "data": "2027-04-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_190",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-04",
+      "data": "2027-04-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_191",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-04",
+      "data": "2027-04-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_192",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-04",
+      "data": "2027-04-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_193",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-04",
+      "data": "2027-04-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_194",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-04",
+      "data": "2027-04-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_195",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-04",
+      "data": "2027-04-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_196",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-04",
+      "data": "2027-04-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_197",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-04",
+      "data": "2027-04-11",
+      "descricao": "Parcela IPVA Automóvel",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_198",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-04",
+      "data": "2027-04-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_199",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-04",
+      "data": "2027-04-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_200",
+      "tipo": "despesa",
+      "valor": 280.27,
+      "mes": "2027-04",
+      "data": "2027-04-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_201",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-05",
+      "data": "2027-05-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_202",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-05",
+      "data": "2027-05-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_203",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-05",
+      "data": "2027-05-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_204",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-05",
+      "data": "2027-05-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_205",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-05",
+      "data": "2027-05-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_206",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-05",
+      "data": "2027-05-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_207",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-05",
+      "data": "2027-05-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_208",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-05",
+      "data": "2027-05-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_209",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-05",
+      "data": "2027-05-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_210",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-05",
+      "data": "2027-05-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_211",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-05",
+      "data": "2027-05-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_212",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-05",
+      "data": "2027-05-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_213",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-05",
+      "data": "2027-05-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_214",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-05",
+      "data": "2027-05-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_215",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-05",
+      "data": "2027-05-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_216",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-05",
+      "data": "2027-05-11",
+      "descricao": "Parcela IPVA Automóvel",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_217",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-05",
+      "data": "2027-05-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_218",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-05",
+      "data": "2027-05-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_219",
+      "tipo": "despesa",
+      "valor": 280.27,
+      "mes": "2027-05",
+      "data": "2027-05-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_220",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-06",
+      "data": "2027-06-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_221",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-06",
+      "data": "2027-06-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_222",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-06",
+      "data": "2027-06-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_223",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-06",
+      "data": "2027-06-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_224",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-06",
+      "data": "2027-06-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_225",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-06",
+      "data": "2027-06-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_226",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-06",
+      "data": "2027-06-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_227",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-06",
+      "data": "2027-06-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_228",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-06",
+      "data": "2027-06-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_229",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-06",
+      "data": "2027-06-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_230",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-06",
+      "data": "2027-06-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_231",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-06",
+      "data": "2027-06-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_232",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-06",
+      "data": "2027-06-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_233",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-06",
+      "data": "2027-06-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_234",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-06",
+      "data": "2027-06-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_235",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-06",
+      "data": "2027-06-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_236",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-06",
+      "data": "2027-06-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_237",
+      "tipo": "despesa",
+      "valor": 232.52,
+      "mes": "2027-06",
+      "data": "2027-06-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_238",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-07",
+      "data": "2027-07-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_239",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-07",
+      "data": "2027-07-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_240",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-07",
+      "data": "2027-07-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_241",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-07",
+      "data": "2027-07-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_242",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-07",
+      "data": "2027-07-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_243",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-07",
+      "data": "2027-07-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_244",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-07",
+      "data": "2027-07-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_245",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-07",
+      "data": "2027-07-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_246",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-07",
+      "data": "2027-07-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_247",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-07",
+      "data": "2027-07-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_248",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-07",
+      "data": "2027-07-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_249",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-07",
+      "data": "2027-07-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_250",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-07",
+      "data": "2027-07-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_251",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-07",
+      "data": "2027-07-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_252",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-07",
+      "data": "2027-07-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_253",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-07",
+      "data": "2027-07-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_254",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-07",
+      "data": "2027-07-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_255",
+      "tipo": "despesa",
+      "valor": 232.52,
+      "mes": "2027-07",
+      "data": "2027-07-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_256",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-08",
+      "data": "2027-08-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_257",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-08",
+      "data": "2027-08-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_258",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-08",
+      "data": "2027-08-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_259",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-08",
+      "data": "2027-08-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_260",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-08",
+      "data": "2027-08-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_261",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-08",
+      "data": "2027-08-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_262",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-08",
+      "data": "2027-08-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_263",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-08",
+      "data": "2027-08-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_264",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-08",
+      "data": "2027-08-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_265",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-08",
+      "data": "2027-08-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_266",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-08",
+      "data": "2027-08-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_267",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-08",
+      "data": "2027-08-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_268",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-08",
+      "data": "2027-08-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_269",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-08",
+      "data": "2027-08-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_270",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-08",
+      "data": "2027-08-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_271",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-08",
+      "data": "2027-08-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_272",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-08",
+      "data": "2027-08-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_273",
+      "tipo": "despesa",
+      "valor": 232.52,
+      "mes": "2027-08",
+      "data": "2027-08-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_274",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-09",
+      "data": "2027-09-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_275",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-09",
+      "data": "2027-09-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_276",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-09",
+      "data": "2027-09-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_277",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-09",
+      "data": "2027-09-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_278",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-09",
+      "data": "2027-09-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_279",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-09",
+      "data": "2027-09-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_280",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-09",
+      "data": "2027-09-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_281",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-09",
+      "data": "2027-09-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_282",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-09",
+      "data": "2027-09-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_283",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-09",
+      "data": "2027-09-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_284",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-09",
+      "data": "2027-09-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_285",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-09",
+      "data": "2027-09-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_286",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-09",
+      "data": "2027-09-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_287",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-09",
+      "data": "2027-09-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_288",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-09",
+      "data": "2027-09-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_289",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-09",
+      "data": "2027-09-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_290",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-09",
+      "data": "2027-09-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_291",
+      "tipo": "despesa",
+      "valor": 232.52,
+      "mes": "2027-09",
+      "data": "2027-09-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_292",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-10",
+      "data": "2027-10-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_293",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-10",
+      "data": "2027-10-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_294",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-10",
+      "data": "2027-10-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_295",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-10",
+      "data": "2027-10-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_296",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-10",
+      "data": "2027-10-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_297",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-10",
+      "data": "2027-10-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_298",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-10",
+      "data": "2027-10-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_299",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-10",
+      "data": "2027-10-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_300",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-10",
+      "data": "2027-10-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_301",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-10",
+      "data": "2027-10-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_302",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-10",
+      "data": "2027-10-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_303",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-10",
+      "data": "2027-10-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_304",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-10",
+      "data": "2027-10-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_305",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-10",
+      "data": "2027-10-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_306",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-10",
+      "data": "2027-10-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_307",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-10",
+      "data": "2027-10-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_308",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-10",
+      "data": "2027-10-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_309",
+      "tipo": "despesa",
+      "valor": 126.09,
+      "mes": "2027-10",
+      "data": "2027-10-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_310",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-11",
+      "data": "2027-11-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_311",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-11",
+      "data": "2027-11-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_312",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-11",
+      "data": "2027-11-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_313",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-11",
+      "data": "2027-11-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_314",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-11",
+      "data": "2027-11-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_315",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-11",
+      "data": "2027-11-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_316",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-11",
+      "data": "2027-11-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_317",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-11",
+      "data": "2027-11-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_318",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-11",
+      "data": "2027-11-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_319",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-11",
+      "data": "2027-11-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_320",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-11",
+      "data": "2027-11-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_321",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-11",
+      "data": "2027-11-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_322",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-11",
+      "data": "2027-11-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_323",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-11",
+      "data": "2027-11-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_324",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-11",
+      "data": "2027-11-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_325",
+      "tipo": "despesa",
+      "valor": 180,
+      "mes": "2027-11",
+      "data": "2027-11-20",
+      "descricao": "Licenciamento do Veículo",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_326",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-11",
+      "data": "2027-11-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_327",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-11",
+      "data": "2027-11-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_328",
+      "tipo": "despesa",
+      "valor": 69.44,
+      "mes": "2027-11",
+      "data": "2027-11-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_329",
+      "tipo": "receita",
+      "valor": 2300,
+      "mes": "2027-12",
+      "data": "2027-12-05",
+      "descricao": "Salário Victor",
+      "categoria": "Salário Victor",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_330",
+      "tipo": "receita",
+      "valor": 3270.16,
+      "mes": "2027-12",
+      "data": "2027-12-05",
+      "descricao": "Salário Rafaela",
+      "categoria": "Salário Rafaela",
+      "formaPagamento": "pix",
+      "responsavel": "Rafaela",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_331",
+      "tipo": "receita",
+      "valor": 20.45,
+      "mes": "2027-12",
+      "data": "2027-12-10",
+      "descricao": "Mimi (Receita Extra)",
+      "categoria": "Outros",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_332",
+      "tipo": "despesa",
+      "valor": 968.08,
+      "mes": "2027-12",
+      "data": "2027-12-10",
+      "descricao": "Aluguel do Apartamento",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_333",
+      "tipo": "despesa",
+      "valor": 570,
+      "mes": "2027-12",
+      "data": "2027-12-10",
+      "descricao": "Condomínio Residencial",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_334",
+      "tipo": "despesa",
+      "valor": 350,
+      "mes": "2027-12",
+      "data": "2027-12-15",
+      "descricao": "Claro Celular / Fibra Óptica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_335",
+      "tipo": "despesa",
+      "valor": 280,
+      "mes": "2027-12",
+      "data": "2027-12-12",
+      "descricao": "Enel Energia Elétrica",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_336",
+      "tipo": "despesa",
+      "valor": 90,
+      "mes": "2027-12",
+      "data": "2027-12-14",
+      "descricao": "Sabesp Água",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_337",
+      "tipo": "despesa",
+      "valor": 42,
+      "mes": "2027-12",
+      "data": "2027-12-18",
+      "descricao": "Sueli",
+      "categoria": "Moradia",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_338",
+      "tipo": "despesa",
+      "valor": 97.6,
+      "mes": "2027-12",
+      "data": "2027-12-20",
+      "descricao": "DAS MEI",
+      "categoria": "Contas de Consumo",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_339",
+      "tipo": "despesa",
+      "valor": 150,
+      "mes": "2027-12",
+      "data": "2027-12-08",
+      "descricao": "Areia Higiênica dos Gatos",
+      "categoria": "Pets / Gatos: Areia",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_340",
+      "tipo": "despesa",
+      "valor": 130,
+      "mes": "2027-12",
+      "data": "2027-12-09",
+      "descricao": "Ração Premium dos Gatos",
+      "categoria": "Pets / Gatos: Ração",
+      "formaPagamento": "pix",
+      "responsavel": "Gatos",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_341",
+      "tipo": "despesa",
+      "valor": 40,
+      "mes": "2027-12",
+      "data": "2027-12-07",
+      "descricao": "Plano TV / Streaming",
+      "categoria": "Lazer",
+      "formaPagamento": "pix",
+      "responsavel": "Casa",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_342",
+      "tipo": "despesa",
+      "valor": 100,
+      "mes": "2027-12",
+      "data": "2027-12-16",
+      "descricao": "Carro / Combustível",
+      "categoria": "Transporte",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_343",
+      "tipo": "despesa",
+      "valor": 50,
+      "mes": "2027-12",
+      "data": "2027-12-22",
+      "descricao": "Barbearia Victor",
+      "categoria": "Saúde",
+      "formaPagamento": "pix",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_344",
+      "tipo": "despesa",
+      "valor": 40.9,
+      "mes": "2027-12",
+      "data": "2027-12-05",
+      "descricao": "Spotify Família",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Casa",
+      "lancadoPor": "Rafaela",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_345",
+      "tipo": "despesa",
+      "valor": 55,
+      "mes": "2027-12",
+      "data": "2027-12-06",
+      "descricao": "PlayStation Plus Victor",
+      "categoria": "Lazer",
+      "formaPagamento": "c_san",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    },
+    {
+      "id": "tx_real_346",
+      "tipo": "despesa",
+      "valor": 69.44,
+      "mes": "2027-12",
+      "data": "2027-12-10",
+      "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
+      "categoria": "Outros",
+      "formaPagamento": "c_mp",
+      "responsavel": "Victor",
+      "lancadoPor": "Victor",
+      "parcelasTotal": 1,
+      "parcelaAtual": 1
+    }
+  ]
+};
+
+// Variáveis de Estado da Aplicação
+let dbState = null;
+let currentMonth = '2026-11';
+let currentUser = 'Victor';
+let enteredPin = '';
+let currentTab = 'dashboard';
+let categoryChartInstance = null;
+let firestoreDb = null;
+let firestoreUnsubscribe = null;
+let isSyncingToCloud = false;
+
+
+// ============================================================
+// 2. INICIALIZAÇÃO & PERSISTÊNCIA LOCAL / FIRESTORE
+// ============================================================
+
+document.addEventListener('DOMContentLoaded', () => {
+  initMonthsSelector();
+  loadLocalDatabase();
+  initFirebaseIntegration();
+  checkSessionAuth();
+  registerPWA();
+  initGeminiAssistant();
+});
+
+/**
+ * Inicializa a lista de meses no seletor do header e nos modais
+ */
+function initMonthsSelector() {
+  const monthSelector = document.getElementById('month-selector');
+  const txMonthSelect = document.getElementById('tx-mes');
+  const cardStartMonth = document.getElementById('card-installments-start');
+  const editInvMonth = document.getElementById('edit-invoice-month');
+
+  monthSelector.innerHTML = '';
+  txMonthSelect.innerHTML = '';
+  if (cardStartMonth) cardStartMonth.innerHTML = '';
+  if (editInvMonth) editInvMonth.innerHTML = '';
+
+  MONTHS_LIST.forEach((m) => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.label;
+    if (m.id === currentMonth) opt.selected = true;
+    monthSelector.appendChild(opt);
+
+    const opt2 = opt.cloneNode(true);
+    txMonthSelect.appendChild(opt2);
+
+    if (cardStartMonth) {
+      const opt3 = opt.cloneNode(true);
+      cardStartMonth.appendChild(opt3);
+    }
+
+    if (editInvMonth) {
+      const opt4 = opt.cloneNode(true);
+      editInvMonth.appendChild(opt4);
+    }
+  });
+}
+
+/**
+ * Carrega os dados locais do localStorage (ou inicializa os padrões)
+ */
+function loadLocalDatabase() {
+  try {
+    const raw = localStorage.getItem(APP_STORAGE_KEY);
+    if (raw) {
+      dbState = JSON.parse(raw);
+      // Se a versão for anterior a 2 (dados reais do casal), atualiza para os dados oficiais
+      if (!dbState.version || dbState.version < 2) {
+        dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+        saveLocalDatabase();
+      } else {
+        if (!dbState.budgets) dbState.budgets = DEFAULT_DATABASE.budgets;
+        if (!dbState.cards) dbState.cards = DEFAULT_DATABASE.cards;
+        if (!dbState.transactions) dbState.transactions = DEFAULT_DATABASE.transactions;
+        if (!dbState.pin) dbState.pin = DEFAULT_DATABASE.pin;
+      }
+    } else {
+      dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+      saveLocalDatabase();
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar banco local, restaurando padrão:', err);
+    dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+    saveLocalDatabase();
+  }
+}
+
+/**
+ * Salva os dados no localStorage e dispara sincronização com o Firestore se configurado
+ */
+function saveDatabase(updatedBy = currentUser) {
+  saveLocalDatabase();
+  syncToFirestore(updatedBy);
+  refreshAllUI();
+}
+
+function saveLocalDatabase() {
+  try {
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(dbState));
+  } catch (err) {
+    console.error('Falha ao salvar no localStorage:', err);
+  }
+}
+
+/**
+ * Configuração e inicialização em tempo real do Firebase Firestore
+ */
+function initFirebaseIntegration() {
+  const configRaw = localStorage.getItem(FIREBASE_CONFIG_KEY);
+  const pill = document.getElementById('firebase-connection-pill');
+  const badge = document.getElementById('sync-status-badge');
+  const badgeText = document.getElementById('sync-status-text');
+  const jsonInput = document.getElementById('firebase-json-input');
+
+  let firebaseConfig = null;
+  if (configRaw) {
+    try {
+      firebaseConfig = JSON.parse(configRaw);
+    } catch (e) {
+      console.warn('Configuração salva no localStorage com erro:', e);
+    }
+  }
+
+  // Se não houver configuração salva no navegador, usa a padrão do projeto
+  if (!firebaseConfig && typeof DEFAULT_FIREBASE_CONFIG !== 'undefined' && DEFAULT_FIREBASE_CONFIG?.apiKey) {
+    firebaseConfig = DEFAULT_FIREBASE_CONFIG;
+  }
+
+  if (firebaseConfig && jsonInput) {
+    jsonInput.value = JSON.stringify(firebaseConfig, null, 2);
+  }
+
+  if (!firebaseConfig) {
+    updateSyncBadgeUI('offline', 'Modo Local');
+    if (pill) {
+      pill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600';
+      pill.textContent = 'Local (Offline)';
+    }
+    return;
+  }
+
+  try {
+    // Inicializar Firebase se ainda não iniciado
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    firestoreDb = firebase.firestore();
+
+    updateSyncBadgeUI('syncing', 'Conectando...');
+    if (pill) {
+      pill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+      pill.textContent = 'Conectando ao Firestore...';
+    }
+
+    // Desinscrever listener antigo se existir
+    if (firestoreUnsubscribe) {
+      firestoreUnsubscribe();
+    }
+
+    // Escuta em tempo real (onSnapshot) na coleção financas_casal, documento workspace_victor_rafaela
+    const docRef = firestoreDb.collection('financas_casal').doc('workspace_victor_rafaela');
+
+    firestoreUnsubscribe = docRef.onSnapshot((doc) => {
+      if (doc.exists) {
+        const cloudData = doc.data();
+        if (cloudData && cloudData.dbState) {
+          // Se não estivermos no meio de um envio nosso, aplica o estado vindo da nuvem
+          if (!isSyncingToCloud) {
+            dbState = cloudData.dbState;
+            saveLocalDatabase();
+            refreshAllUI();
+            showToast('Dados sincronizados da nuvem!', 'info');
+          }
+        }
+      } else {
+        // Primeira vez: envia o estado padrão para criar o documento
+        docRef.set({
+          dbState: dbState,
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser
+        });
+      }
+
+      updateSyncBadgeUI('online', 'Sincronizado');
+      if (pill) {
+        pill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+        pill.textContent = 'Conectado em Tempo Real';
+      }
+    }, (error) => {
+      console.error('Erro no listener do Firestore:', error);
+      updateSyncBadgeUI('offline', 'Erro Firestore');
+      if (pill) {
+        pill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800';
+        pill.textContent = 'Erro de Conexão';
+      }
+    });
+
+  } catch (err) {
+    console.error('Configuração do Firebase inválida:', err);
+    updateSyncBadgeUI('offline', 'Modo Local');
+  }
+}
+
+/**
+ * Envia o estado atualizado para a nuvem
+ */
+async function syncToFirestore(byUser) {
+  if (!firestoreDb) return;
+
+  try {
+    isSyncingToCloud = true;
+    updateSyncBadgeUI('syncing', 'Salvando...');
+    const docRef = firestoreDb.collection('financas_casal').doc('workspace_victor_rafaela');
+    await docRef.set({
+      dbState: dbState,
+      updatedAt: new Date().toISOString(),
+      updatedBy: byUser
+    });
+    setTimeout(() => {
+      isSyncingToCloud = false;
+      updateSyncBadgeUI('online', 'Sincronizado');
+    }, 400);
+  } catch (err) {
+    console.error('Erro ao sincronizar com Firestore:', err);
+    isSyncingToCloud = false;
+    updateSyncBadgeUI('offline', 'Modo Local');
+  }
+}
+
+function updateSyncBadgeUI(status, label) {
+  const badge = document.getElementById('sync-status-badge');
+  const badgeText = document.getElementById('sync-status-text');
+  if (!badge || !badgeText) return;
+
+  badgeText.textContent = label;
+
+  if (status === 'online') {
+    badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200 transition cursor-pointer';
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 pulse-green"></span><span>${label}</span>`;
+  } else if (status === 'syncing') {
+    badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200 transition cursor-pointer';
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500 animate-ping"></span><span>${label}</span>`;
+  } else {
+    badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded-full border border-amber-200 transition cursor-pointer';
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>${label}</span>`;
+  }
+}
+
+
+// ============================================================
+// 3. TELA DE BLOQUEIO / PIN / AUTENTICAÇÃO DO CASAL
+// ============================================================
+
+function checkSessionAuth() {
+  const isUnlocked = sessionStorage.getItem(SESSION_UNLOCKED_KEY) === 'true';
+  const savedUser = sessionStorage.getItem(SESSION_USER_KEY);
+  if (savedUser) currentUser = savedUser;
+
+  if (isUnlocked) {
+    unlockApp();
+  } else {
+    lockApp();
+  }
+}
+
+function selectLoginUser(user) {
+  currentUser = user;
+  sessionStorage.setItem(SESSION_USER_KEY, user);
+
+  const btnVictor = document.getElementById('user-btn-victor');
+  const btnRafaela = document.getElementById('user-btn-rafaela');
+
+  if (user === 'Victor') {
+    btnVictor.className = 'user-select-btn p-3 rounded-2xl border-2 border-emerald-500 bg-emerald-500/20 text-white flex flex-col items-center justify-center transition-all duration-200 shadow-sm';
+    btnRafaela.className = 'user-select-btn p-3 rounded-2xl border-2 border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 flex flex-col items-center justify-center transition-all duration-200';
+  } else {
+    btnRafaela.className = 'user-select-btn p-3 rounded-2xl border-2 border-rose-500 bg-rose-500/20 text-white flex flex-col items-center justify-center transition-all duration-200 shadow-sm';
+    btnVictor.className = 'user-select-btn p-3 rounded-2xl border-2 border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 flex flex-col items-center justify-center transition-all duration-200';
+  }
+}
+
+function keypadPress(digit) {
+  if (enteredPin.length < 4) {
+    enteredPin += digit;
+    updatePinDots();
+  }
+  if (enteredPin.length === 4) {
+    setTimeout(submitLogin, 120);
+  }
+}
+
+function keypadBackspace() {
+  if (enteredPin.length > 0) {
+    enteredPin = enteredPin.slice(0, -1);
+    updatePinDots();
+  }
+}
+
+function keypadClear() {
+  enteredPin = '';
+  updatePinDots();
+}
+
+function updatePinDots() {
+  for (let i = 0; i < 4; i++) {
+    const dot = document.getElementById(`pindot-${i}`);
+    if (dot) {
+      if (i < enteredPin.length) {
+        dot.className = 'pin-dot filled';
+      } else {
+        dot.className = 'pin-dot empty';
+      }
+    }
+  }
+}
+
+function submitLogin() {
+  const currentPin = dbState?.pin || '2026';
+  const errorMsg = document.getElementById('login-error-msg');
+
+  if (enteredPin === currentPin) {
+    if (errorMsg) errorMsg.classList.add('hidden');
+    sessionStorage.setItem(SESSION_UNLOCKED_KEY, 'true');
+    sessionStorage.setItem(SESSION_USER_KEY, currentUser);
+    unlockApp();
+    showToast(`Bem-vindo(a), ${currentUser}!`, 'success');
+  } else {
+    if (errorMsg) errorMsg.classList.remove('hidden');
+    // Shake effect
+    enteredPin = '';
+    updatePinDots();
+  }
+}
+
+// Hardware Keyboard Listener for Lock Screen
+document.addEventListener('keydown', (e) => {
+  const lockScreen = document.getElementById('lock-screen');
+  if (lockScreen && !lockScreen.classList.contains('hidden')) {
+    if (e.key >= '0' && e.key <= '9') {
+      keypadPress(e.key);
+    } else if (e.key === 'Backspace') {
+      keypadBackspace();
+    } else if (e.key === 'Escape') {
+      keypadClear();
+    }
+  }
+});
+
+function unlockApp() {
+  document.getElementById('lock-screen').classList.add('hidden');
+  document.getElementById('app-main').classList.remove('hidden');
+  
+  // Atualiza badge de usuário ativo no cabeçalho
+  const userBadge = document.getElementById('current-user-badge');
+  if (userBadge) {
+    const emoji = currentUser === 'Victor' ? '🧔' : '👩';
+    const color = currentUser === 'Victor' ? 'emerald' : 'rose';
+    userBadge.className = `font-medium text-${color}-700 bg-${color}-50 px-2 py-0.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer`;
+    userBadge.innerHTML = `<span>${emoji}</span> ${currentUser}`;
+    userBadge.onclick = switchActiveUserFast;
+  }
+
+  refreshAllUI();
+}
+
+function lockApp() {
+  sessionStorage.removeItem(SESSION_UNLOCKED_KEY);
+  enteredPin = '';
+  updatePinDots();
+  const errorMsg = document.getElementById('login-error-msg');
+  if (errorMsg) errorMsg.classList.add('hidden');
+
+  document.getElementById('lock-screen').classList.remove('hidden');
+  document.getElementById('app-main').classList.add('hidden');
+}
+
+function switchActiveUserFast() {
+  currentUser = currentUser === 'Victor' ? 'Rafaela' : 'Victor';
+  sessionStorage.setItem(SESSION_USER_KEY, currentUser);
+  unlockApp();
+  showToast(`Usuário alternado para: ${currentUser}`, 'info');
+}
+
+
+// ============================================================
+// 4. NAVEGAÇÃO DE ABAS & MESES
+// ============================================================
+
+function switchTab(tabId) {
+  currentTab = tabId;
+
+  // Abas
+  const tabs = ['dashboard', 'transactions', 'cards', 'thirdparty', 'settings'];
+  tabs.forEach((t) => {
+    const sec = document.getElementById(`tab-${t}`);
+    if (sec) {
+      if (t === tabId) {
+        sec.classList.remove('hidden');
+      } else {
+        sec.classList.add('hidden');
+      }
+    }
+
+    // Desktop Nav Buttons
+    const dBtn = document.getElementById(`nav-desktop-${t}`);
+    if (dBtn) {
+      if (t === tabId) {
+        dBtn.className = 'desktop-nav-btn active px-4 py-2 text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-2';
+      } else {
+        dBtn.className = 'desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2';
+      }
+    }
+
+    // Mobile Nav Buttons
+    const mBtn = document.getElementById(`nav-mobile-${t}`);
+    if (mBtn) {
+      if (t === tabId) {
+        mBtn.className = 'mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold';
+      } else {
+        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600';
+      }
+    }
+  });
+
+  // Re-render específicos
+  if (tabId === 'dashboard') {
+    renderDashboardTab();
+  } else if (tabId === 'transactions') {
+    renderTransactionsTab();
+  } else if (tabId === 'cards') {
+    renderCardsTab();
+  } else if (tabId === 'thirdparty') {
+    renderThirdPartyTab();
+  }
+}
+
+function onMonthChange(newMonth) {
+  currentMonth = newMonth;
+  refreshAllUI();
+}
+
+function navigateMonth(direction) {
+  const currentIndex = MONTHS_LIST.findIndex((m) => m.id === currentMonth);
+  if (currentIndex === -1) return;
+
+  const nextIndex = currentIndex + direction;
+  if (nextIndex >= 0 && nextIndex < MONTHS_LIST.length) {
+    currentMonth = MONTHS_LIST[nextIndex].id;
+    const selector = document.getElementById('month-selector');
+    if (selector) selector.value = currentMonth;
+    refreshAllUI();
+  } else {
+    showToast('Limite de meses alcançado (Nov/26 a Dez/27)', 'info');
+  }
+}
+
+function refreshAllUI() {
+  updatePaymentMethodDropdowns();
+  renderDashboardTab();
+  renderTransactionsTab();
+  renderCardsTab();
+  renderThirdPartyTab();
+  refreshAIChatContext();
+}
+
+
+// ============================================================
+// 5. ATUALIZAÇÃO DINÂMICA DE FORMAS DE PAGAMENTO
+// ============================================================
+
+function updatePaymentMethodDropdowns() {
+  const txPaymentSelect = document.getElementById('tx-formapagamento');
+  const filterPaymentSelect = document.getElementById('filter-payment');
+
+  if (!txPaymentSelect) return;
+
+  const activeCards = (dbState?.cards || []).filter((c) => c.status === 'ativo');
+
+  // Modal Novo Lançamento
+  let txHtml = `
+    <option value="pix">⚡ Pix</option>
+    <option value="dinheiro">💵 Dinheiro / Débito</option>
+  `;
+  activeCards.forEach((c) => {
+    txHtml += `<option value="${c.id}">💳 ${c.nome} (${c.titular})</option>`;
+  });
+  txPaymentSelect.innerHTML = txHtml;
+
+  // Filtro Extrato
+  if (filterPaymentSelect) {
+    const currentFilterVal = filterPaymentSelect.value;
+    let filterHtml = `
+      <option value="all">Todas as Formas</option>
+      <option value="pix">⚡ Pix</option>
+      <option value="dinheiro">💵 Dinheiro / Débito</option>
+    `;
+    activeCards.forEach((c) => {
+      filterHtml += `<option value="${c.id}">💳 ${c.nome} (${c.titular})</option>`;
+    });
+    filterPaymentSelect.innerHTML = filterHtml;
+    filterPaymentSelect.value = currentFilterVal;
+  }
+}
+
+
+// ============================================================
+// 6. ABA 1: VISÃO MENSAL (DASHBOARD)
+// ============================================================
+
+function renderDashboardTab() {
+  if (!dbState) return;
+
+  const monthTxs = dbState.transactions.filter((tx) => tx.mes === currentMonth);
+
+  // 1. Banner Cofre de Regularização (Dívidas Congeladas dos Cartões Pausados)
+  const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
+  const totalCofre = pausedCards.reduce((acc, c) => acc + (parseFloat(c.saldoReferencia) || 0), 0);
+  const cofreTotalEl = document.getElementById('kpi-cofre-total');
+  if (cofreTotalEl) cofreTotalEl.textContent = formatBRL(totalCofre);
+
+  // 2. Cálculo dos 4 KPIs Principais
+  // KPI 1: Receita Líquida Real (apenas tipo 'receita' e NÃO 'terceiros')
+  const receitaLiquidaReal = monthTxs
+    .filter((tx) => tx.tipo === 'receita')
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  // Mapeamento de cartões ativos
+  const activeCardIds = new Set(
+    dbState.cards.filter((c) => c.status === 'ativo').map((c) => c.id)
+  );
+
+  // KPI 2: Contas Fixas + Variáveis (despesas que NÃO foram pagas em cartão de crédito ativo)
+  const contasFixasVariaveis = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  // KPI 3: Cartões Ativos (Mês) (despesas pagas em cartões ativos no mês)
+  const cartoesAtivosMes = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  // KPI 4: Saldo Livre do Mês
+  const saldoLivre = receitaLiquidaReal - contasFixasVariaveis - cartoesAtivosMes;
+
+  // Inserir valores nos cards
+  document.getElementById('kpi-receita-real').textContent = formatBRL(receitaLiquidaReal);
+  document.getElementById('kpi-despesas-fixas').textContent = formatBRL(contasFixasVariaveis);
+  document.getElementById('kpi-cartoes-ativos').textContent = formatBRL(cartoesAtivosMes);
+
+  const saldoLivreEl = document.getElementById('kpi-saldo-livre');
+  const saldoLivreCard = document.getElementById('kpi-saldo-livre-card');
+  const saldoLivreHint = document.getElementById('kpi-saldo-livre-hint');
+  const saldoLivreIcon = document.getElementById('kpi-saldo-livre-icon');
+
+  saldoLivreEl.textContent = formatBRL(saldoLivre);
+  if (saldoLivre >= 0) {
+    saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate';
+    saldoLivreHint.textContent = 'Saldo positivo para reserva';
+    saldoLivreHint.className = 'text-[11px] text-emerald-600 font-medium mt-1';
+    saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
+  } else {
+    saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-rose-600 truncate';
+    saldoLivreHint.textContent = 'Atenção: Saldo livre negativo!';
+    saldoLivreHint.className = 'text-[11px] text-rose-600 font-medium mt-1';
+    saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm';
+  }
+
+  // 3. Atualizar Tetos Mensais (Pets/Gatos, Mercado, Delivery, Lazer)
+  renderBudgetsProgress(monthTxs);
+
+  // 4. Gráfico de Rosca por Categoria
+  renderCategoryChart(monthTxs);
+
+  // 5. Últimos Lançamentos do Mês
+  renderRecentDashboardTransactions(monthTxs);
+}
+
+function renderBudgetsProgress(monthTxs) {
+  const budgets = dbState.budgets || { pets: 600, mercado: 1800, delivery: 450, lazer: 500 };
+
+  // Pets / Gatos: unifica tudo que tem 'Pets / Gatos' ou 'Gatos'
+  const petsSpent = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && (tx.categoria.includes('Pets') || tx.categoria.includes('Gatos')))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const mercadoSpent = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Mercado'))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const deliverySpent = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Delivery'))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const lazerSpent = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Lazer'))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  updateSingleBudgetBar('pets', petsSpent, budgets.pets);
+  updateSingleBudgetBar('mercado', mercadoSpent, budgets.mercado);
+  updateSingleBudgetBar('delivery', deliverySpent, budgets.delivery);
+  updateSingleBudgetBar('lazer', lazerSpent, budgets.lazer);
+}
+
+function updateSingleBudgetBar(key, spent, total) {
+  const spentEl = document.getElementById(`budget-${key}-spent`);
+  const totalEl = document.getElementById(`budget-${key}-total`);
+  const barEl = document.getElementById(`budget-${key}-bar`);
+  const pctEl = document.getElementById(`budget-${key}-pct`);
+  const statusEl = document.getElementById(`budget-${key}-status`);
+
+  if (!spentEl || !barEl) return;
+
+  spentEl.textContent = formatBRL(spent);
+  totalEl.textContent = formatBRL(total);
+
+  const pct = total > 0 ? Math.round((spent / total) * 100) : 0;
+  pctEl.textContent = `${pct}%`;
+  barEl.style.width = `${Math.min(pct, 100)}%`;
+
+  if (pct > 100) {
+    barEl.className = 'h-full bg-rose-500 rounded-full transition-all duration-500';
+    statusEl.textContent = `Excedeu em ${formatBRL(spent - total)}`;
+    statusEl.className = 'text-rose-600 font-semibold';
+  } else if (pct >= 80) {
+    barEl.className = 'h-full bg-amber-500 rounded-full transition-all duration-500';
+    statusEl.textContent = `Atenção: restam ${formatBRL(total - spent)}`;
+    statusEl.className = 'text-amber-700 font-medium';
+  } else {
+    barEl.className = 'h-full bg-emerald-500 rounded-full transition-all duration-500';
+    statusEl.textContent = `Restam ${formatBRL(total - spent)}`;
+    statusEl.className = 'text-emerald-700';
+  }
+}
+
+function renderCategoryChart(monthTxs) {
+  const chartCanvas = document.getElementById('category-chart');
+  const emptyState = document.getElementById('chart-empty-state');
+  const monthLabel = document.getElementById('chart-month-label');
+  if (!chartCanvas) return;
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  if (monthLabel) monthLabel.textContent = monthObj ? monthObj.short : currentMonth;
+
+  // Agrupa despesas por categoria
+  const expenses = monthTxs.filter((tx) => tx.tipo === 'despesa');
+  const categoryTotals = {};
+
+  expenses.forEach((tx) => {
+    // Normalizar subcategorias de gatos para agrupar visualmente se desejado
+    let cat = tx.categoria;
+    if (cat.startsWith('Pets / Gatos')) cat = '🐾 Pets / Gatos';
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + (parseFloat(tx.valor) || 0);
+  });
+
+  const labels = Object.keys(categoryTotals);
+  const data = Object.values(categoryTotals);
+
+  if (categoryChartInstance) {
+    categoryChartInstance.destroy();
+    categoryChartInstance = null;
+  }
+
+  if (data.length === 0) {
+    emptyState.classList.remove('hidden');
+    chartCanvas.style.display = 'none';
+    return;
+  }
+
+  emptyState.classList.add('hidden');
+  chartCanvas.style.display = 'block';
+
+  const palette = [
+    '#10b981', '#06b6d4', '#f59e0b', '#f43f5e', '#8b5cf6',
+    '#ec4899', '#3b82f6', '#14b8a6', '#84cc16', '#64748b'
+  ];
+
+  categoryChartInstance = new Chart(chartCanvas, {
+    type: 'doughnut',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: data,
+        backgroundColor: palette.slice(0, labels.length),
+        borderWidth: 2,
+        borderColor: '#ffffff',
+        hoverOffset: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            boxWidth: 12,
+            font: { size: 11, family: 'Inter' },
+            padding: 10
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              const val = context.raw || 0;
+              return ` ${context.label}: ${formatBRL(val)}`;
+            }
+          }
+        }
+      },
+      cutout: '68%'
+    }
+  });
+}
+
+function renderRecentDashboardTransactions(monthTxs) {
+  const container = document.getElementById('dashboard-recent-transactions');
+  if (!container) return;
+
+  const sorted = [...monthTxs].sort((a, b) => new Date(b.data || '2026-11-01') - new Date(a.data || '2026-11-01'));
+  const recent = sorted.slice(0, 5);
+
+  if (recent.length === 0) {
+    container.innerHTML = `
+      <div class="p-6 text-center text-slate-400 text-xs">
+        Nenhum lançamento registrado neste mês.
+      </div>
+    `;
+    return;
+  }
+
+  let html = '';
+  recent.forEach((tx) => {
+    const isDespesa = tx.tipo === 'despesa';
+    const isReceita = tx.tipo === 'receita';
+    const badgeColor = isReceita ? 'text-emerald-600 bg-emerald-50' : (isDespesa ? 'text-rose-600 bg-rose-50' : 'text-blue-600 bg-blue-50');
+    const valColor = isReceita ? 'text-emerald-600' : (isDespesa ? 'text-rose-600' : 'text-blue-600');
+    const icon = isReceita ? 'fa-arrow-up' : (isDespesa ? 'fa-arrow-down' : 'fa-handshake');
+    const userEmoji = tx.lancadoPor === 'Victor' ? '🧔' : '👩';
+
+    html += `
+      <div class="flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 transition border border-slate-100">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-8 h-8 rounded-lg ${badgeColor} flex items-center justify-center text-xs flex-shrink-0">
+            <i class="fa-solid ${icon}"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</p>
+            <p class="text-[11px] text-slate-400">
+              ${formatDateBr(tx.data)} • <span class="text-slate-600 font-medium">${tx.categoria}</span>
+            </p>
+          </div>
+        </div>
+        <div class="text-right flex-shrink-0 ml-3">
+          <p class="text-xs font-bold ${valColor}">${isDespesa ? '-' : '+'}${formatBRL(tx.valor)}</p>
+          <p class="text-[10px] text-slate-400">${userEmoji} ${tx.lancadoPor || 'Casal'}</p>
+        </div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = html;
+}
+
+
+// ============================================================
+// 7. ABA 2: EXTRATO & LANÇAMENTOS
+// ============================================================
+
+function renderTransactionsTab() {
+  if (!dbState) return;
+
+  const searchVal = (document.getElementById('filter-search')?.value || '').toLowerCase().trim();
+  const typeVal = document.getElementById('filter-type')?.value || 'all';
+  const catVal = document.getElementById('filter-category')?.value || 'all';
+  const payVal = document.getElementById('filter-payment')?.value || 'all';
+
+  // Conjunto de cartões ativos para filtros precisos
+  const activeCardIds = new Set(
+    (dbState.cards || []).filter((c) => c.status === 'ativo').map((c) => c.id)
+  );
+
+  // Filtra lançamentos do mês selecionado
+  let filtered = dbState.transactions.filter((tx) => tx.mes === currentMonth);
+
+  // Filtros de Tipo e KPIs
+  if (typeVal === 'receita') {
+    filtered = filtered.filter((tx) => tx.tipo === 'receita' && tx.categoria !== 'Terceiros / Empréstimos');
+  } else if (typeVal === 'contas_fixas') {
+    filtered = filtered.filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento) && tx.categoria !== 'Terceiros / Empréstimos');
+  } else if (typeVal === 'cartoes_ativos') {
+    filtered = filtered.filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento));
+  } else if (typeVal === 'despesa') {
+    filtered = filtered.filter((tx) => tx.tipo === 'despesa');
+  } else if (typeVal === 'terceiros') {
+    filtered = filtered.filter((tx) => tx.tipo === 'terceiros' || tx.categoria.includes('Terceiros') || tx.responsavel === 'Terceiros');
+  }
+
+  if (catVal !== 'all') {
+    filtered = filtered.filter((tx) => tx.categoria.includes(catVal));
+  }
+
+  if (payVal !== 'all') {
+    filtered = filtered.filter((tx) => tx.formaPagamento === payVal);
+  }
+
+  if (searchVal) {
+    filtered = filtered.filter((tx) => 
+      tx.descricao.toLowerCase().includes(searchVal) ||
+      tx.categoria.toLowerCase().includes(searchVal) ||
+      (tx.responsavel && tx.responsavel.toLowerCase().includes(searchVal))
+    );
+  }
+
+  // Ordenar por data decrescente
+  filtered.sort((a, b) => new Date(b.data || '2026-11-01') - new Date(a.data || '2026-11-01'));
+
+  // Atualizar Contadores & Botão Limpar Filtros
+  const countLabel = document.getElementById('transactions-count-label');
+  const totalLabel = document.getElementById('transactions-total-label');
+  const btnClear = document.getElementById('btn-clear-filters');
+  const isAnyFilterActive = typeVal !== 'all' || catVal !== 'all' || payVal !== 'all' || searchVal !== '';
+
+  if (btnClear) {
+    if (isAnyFilterActive) btnClear.classList.remove('hidden');
+    else btnClear.classList.add('hidden');
+  }
+
+  const subtotal = filtered.reduce((acc, tx) => {
+    if (tx.tipo === 'receita') return acc + parseFloat(tx.valor);
+    if (tx.tipo === 'despesa') return acc - parseFloat(tx.valor);
+    return acc;
+  }, 0);
+
+  if (countLabel) countLabel.textContent = `${filtered.length} lançamento(s) encontrado(s)`;
+  if (totalLabel) totalLabel.textContent = `Subtotal: ${formatBRL(subtotal)}`;
+
+  // Tabela Desktop & Lista Mobile
+  const tbody = document.getElementById('transactions-table-body');
+  const mobileList = document.getElementById('transactions-mobile-list');
+  const emptyState = document.getElementById('transactions-empty-state');
+
+  if (filtered.length === 0) {
+    if (tbody) tbody.innerHTML = '';
+    if (mobileList) mobileList.innerHTML = '';
+    if (emptyState) emptyState.classList.remove('hidden');
+    return;
+  }
+
+  if (emptyState) emptyState.classList.add('hidden');
+
+  // Mapeamento de cartões para exibição de nome amigável
+  const cardMap = {};
+  (dbState.cards || []).forEach((c) => { cardMap[c.id] = c.nome; });
+
+  let tableHtml = '';
+  let mobileHtml = '';
+
+  filtered.forEach((tx) => {
+    const isDespesa = tx.tipo === 'despesa';
+    const isReceita = tx.tipo === 'receita';
+    const valColor = isReceita ? 'text-emerald-600' : (isDespesa ? 'text-rose-600' : 'text-blue-600');
+    const paymentLabel = formatPaymentMethodName(tx.formaPagamento, cardMap);
+    const userEmoji = tx.lancadoPor === 'Victor' ? '🧔' : '👩';
+
+    // Badge de parcela se houver
+    const installmentBadge = tx.parcelasTotal > 1 
+      ? `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-indigo-200">${tx.parcelaAtual}/${tx.parcelasTotal}</span>` 
+      : '';
+
+    // Row Desktop
+    tableHtml += `
+      <tr class="hover:bg-slate-50 transition">
+        <td class="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">${formatDateBr(tx.data)}</td>
+        <td class="py-3 px-4 font-semibold text-slate-800">
+          ${escapeHTML(tx.descricao)} ${installmentBadge}
+        </td>
+        <td class="py-3 px-4 text-slate-600 whitespace-nowrap">
+          <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-slate-100 font-medium">
+            ${escapeHTML(tx.categoria)}
+          </span>
+        </td>
+        <td class="py-3 px-4 text-slate-600 whitespace-nowrap text-xs">
+          ${paymentLabel}
+        </td>
+        <td class="py-3 px-4 text-slate-600 whitespace-nowrap text-xs">
+          ${escapeHTML(tx.responsavel || 'Casa')}
+        </td>
+        <td class="py-3 px-4 text-slate-500 whitespace-nowrap text-xs">
+          <span class="inline-flex items-center gap-1 font-medium">
+            <span>${userEmoji}</span> ${escapeHTML(tx.lancadoPor || 'Casal')}
+          </span>
+        </td>
+        <td class="py-3 px-4 text-right font-bold ${valColor} whitespace-nowrap">
+          ${isDespesa ? '-' : '+'}${formatBRL(tx.valor)}
+        </td>
+        <td class="py-3 px-4 text-center whitespace-nowrap">
+          <div class="flex items-center justify-center gap-1.5">
+            <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition flex items-center justify-center" title="Editar">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+            <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir">
+              <i class="fa-solid fa-trash text-xs"></i>
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+
+    // Card Mobile
+    mobileHtml += `
+      <div class="p-3 bg-white rounded-xl mb-2 border border-slate-100 shadow-sm flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 mb-0.5">
+            <span class="font-bold text-xs text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
+            ${installmentBadge}
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
+            <span>${formatDateBr(tx.data)}</span>
+            <span>•</span>
+            <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria)}</span>
+            <span>•</span>
+            <span>${paymentLabel}</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
+            <span>Lançado por: ${userEmoji} ${tx.lancadoPor}</span>
+            <span>•</span>
+            <span>Resp: ${tx.responsavel}</span>
+          </div>
+        </div>
+
+        <div class="text-right flex flex-col items-end flex-shrink-0">
+          <span class="font-bold text-sm ${valColor}">${isDespesa ? '-' : '+'}${formatBRL(tx.valor)}</span>
+          <div class="flex items-center gap-1 mt-1">
+            <button type="button" onclick="openTransactionModal(null, '${tx.id}')" class="p-1.5 text-slate-400 hover:text-emerald-600">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+            <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="p-1.5 text-slate-400 hover:text-rose-600">
+              <i class="fa-solid fa-trash text-xs"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  if (tbody) tbody.innerHTML = tableHtml;
+  if (mobileList) mobileList.innerHTML = mobileHtml;
+}
+
+function formatPaymentMethodName(method, cardMap) {
+  if (method === 'pix') return '⚡ Pix';
+  if (method === 'dinheiro') return '💵 Dinheiro/Débito';
+  if (cardMap[method]) return `💳 ${cardMap[method]}`;
+  return '💳 Cartão';
+}
+
+/**
+ * Navega para o Extrato aplicando o filtro correspondente ao KPI clicado no Dashboard
+ */
+function filterTransactionsByKPI(kpiType) {
+  // 1. Muda para a aba de Extrato & Lançamentos
+  switchTab('transactions');
+
+  // 2. Reseta busca e outros filtros para não conflitarem
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+
+  if (searchInput) searchInput.value = '';
+  if (catSelect) catSelect.value = 'all';
+  if (paySelect) paySelect.value = 'all';
+
+  let filterLabel = '';
+
+  if (kpiType === 'receitas') {
+    if (typeSelect) typeSelect.value = 'receita';
+    filterLabel = 'Receitas Líquidas Reais';
+  } else if (kpiType === 'fixas_variaveis') {
+    if (typeSelect) typeSelect.value = 'contas_fixas';
+    filterLabel = 'Contas Fixas & Variáveis (Pix / Débito)';
+  } else if (kpiType === 'cartoes_ativos') {
+    if (typeSelect) typeSelect.value = 'cartoes_ativos';
+    filterLabel = 'Faturas dos Cartões Ativos (Mês)';
+  } else if (kpiType === 'saldo_livre') {
+    if (typeSelect) typeSelect.value = 'all';
+    filterLabel = 'Extrato Completo (Composição do Saldo Livre)';
+  }
+
+  // 3. Renderiza o extrato filtrado
+  renderTransactionsTab();
+
+  // 4. Feedback e rolagem suave até a lista
+  showToast(`Filtrando extrato por: ${filterLabel}`, 'info');
+
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) {
+    tabEl.scrollIntoView({ behavior: 'smooth' });
+  }
+}
+
+/**
+ * Limpa todos os filtros ativos e exibe todos os lançamentos do mês
+ */
+function clearTransactionFilters() {
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+
+  if (searchInput) searchInput.value = '';
+  if (typeSelect) typeSelect.value = 'all';
+  if (catSelect) catSelect.value = 'all';
+  if (paySelect) paySelect.value = 'all';
+
+  renderTransactionsTab();
+  showToast('Filtros do extrato limpos', 'info');
+}
+
+
+// ============================================================
+// 8. ABA 3: CARTÕES & DÍVIDAS (PROJEÇÃO & COFRE)
+// ============================================================
+
+function renderCardsTab() {
+  if (!dbState) return;
+
+  const cards = dbState.cards || [];
+  const activeCards = cards.filter((c) => c.status === 'ativo');
+  const pausedCards = cards.filter((c) => c.status === 'pausado');
+
+  // 1. Grid de Cartões Ativos
+  const activeGrid = document.getElementById('active-cards-grid');
+  if (activeGrid) {
+    if (activeCards.length === 0) {
+      activeGrid.innerHTML = `
+        <div class="col-span-3 p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+          Nenhum cartão ativo cadastrado.
+        </div>
+      `;
+    } else {
+      let html = '';
+      activeCards.forEach((c) => {
+        // Calcula a fatura do cartão no mês selecionado
+        const invoiceTotal = dbState.transactions
+          .filter((tx) => tx.mes === currentMonth && tx.formaPagamento === c.id && tx.tipo === 'despesa')
+          .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+        html += `
+          <div class="credit-card p-5 text-white flex flex-col justify-between min-h-[190px]" style="background: linear-gradient(135deg, ${c.cor || '#0f172a'} 0%, #0f172a 100%);">
+            <div>
+              <div class="flex items-start justify-between">
+                <div>
+                  <span class="text-[10px] uppercase font-bold tracking-widest opacity-75">Cartão Ativo</span>
+                  <h4 class="text-lg font-bold font-display tracking-tight">${escapeHTML(c.nome)}</h4>
+                </div>
+                <button type="button" onclick="openCardModal('${c.id}')" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition active:scale-95" title="Editar Cartão">
+                  <i class="fa-solid fa-pen text-xs"></i>
+                </button>
+              </div>
+
+              <!-- Chip EMV Simulado -->
+              <div class="card-chip mt-3 mb-2"></div>
+            </div>
+
+            <div class="pt-2">
+              <div class="flex justify-between items-end">
+                <div>
+                  <p class="text-[10px] opacity-75 uppercase font-medium">Fatura (${currentMonth})</p>
+                  <div class="flex items-center gap-2">
+                    <p class="text-base font-bold font-display">${formatBRL(invoiceTotal)}</p>
+                    <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1" title="Alterar fatura manualmente">
+                      <i class="fa-solid fa-pen-to-square text-[9px]"></i>
+                      <span>Ajustar</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <p class="text-[10px] opacity-75 uppercase font-medium">Titular</p>
+                  <p class="text-xs font-bold uppercase tracking-wider">${escapeHTML(c.titular)}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      });
+      activeGrid.innerHTML = html;
+    }
+  }
+
+  // 2. Grid de Cartões Pausados (Cofre de Regularização Futura)
+  const pausedGrid = document.getElementById('paused-cards-grid');
+  if (pausedGrid) {
+    if (pausedCards.length === 0) {
+      pausedGrid.innerHTML = `
+        <div class="col-span-2 p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+          Nenhum cartão pausado no momento.
+        </div>
+      `;
+    } else {
+      let html = '';
+      pausedCards.forEach((c) => {
+        // Fatura do mês do cartão pausado se houver
+        const invoiceTotal = dbState.transactions
+          .filter((tx) => tx.mes === currentMonth && tx.formaPagamento === c.id && tx.tipo === 'despesa')
+          .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+        html += `
+          <div class="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col justify-between shadow-sm relative overflow-hidden">
+            <div>
+              <div class="flex items-start justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full" style="background-color: ${c.cor || '#820AD1'}"></span>
+                  <h4 class="text-sm font-bold text-amber-950">${escapeHTML(c.nome)}</h4>
+                </div>
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 border border-amber-300">
+                  <i class="fa-solid fa-lock text-[9px] mr-1"></i>Pausado no Cofre
+                </span>
+              </div>
+
+              <div class="my-3">
+                <p class="text-xs text-amber-800/80">Saldo de Referência / Dívida Congelada:</p>
+                <div class="flex items-baseline justify-between">
+                  <p class="text-xl font-bold font-display text-amber-950">${formatBRL(c.saldoReferencia || 0)}</p>
+                  ${invoiceTotal > 0 ? `<span class="text-xs text-amber-800 font-semibold bg-amber-100/80 px-2 py-0.5 rounded-md">Mês ${currentMonth}: ${formatBRL(invoiceTotal)}</span>` : ''}
+                </div>
+                <p class="text-[11px] text-amber-700 mt-1 italic">${escapeHTML(c.obs || 'Pausado para estabilização')}</p>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs">
+              <span class="text-amber-800 font-medium">Titular: <strong>${escapeHTML(c.titular)}</strong></span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold text-xs active:scale-95 transition flex items-center gap-1" title="Ajustar fatura deste mês">
+                  <i class="fa-solid fa-file-invoice-dollar text-[10px]"></i>
+                  <span>Ajustar Faturas</span>
+                </button>
+                <button type="button" onclick="openCardModal('${c.id}')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs active:scale-95 transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-pen-to-square text-[10px]"></i>
+                  <span>Editar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      });
+      pausedGrid.innerHTML = html;
+    }
+  }
+
+  // 3. Projeção Mês a Mês das Faturas de Todos os Cartões (com células clicáveis)
+  renderProjectionTable(cards);
+}
+
+function renderProjectionTable(allCards) {
+  const thead = document.getElementById('projection-table-header');
+  const tbody = document.getElementById('projection-table-body');
+  if (!thead || !tbody) return;
+
+  // Próximos meses (até 10 meses para exibição elegante)
+  const currIdx = MONTHS_LIST.findIndex((m) => m.id === currentMonth);
+  const startIdx = currIdx >= 0 ? currIdx : 0;
+  const projectedMonths = MONTHS_LIST.slice(startIdx, startIdx + 8);
+
+  // Cabeçalho da tabela
+  let thHtml = `<th class="py-3 px-4">Cartão / Dívida</th>`;
+  projectedMonths.forEach((m) => {
+    thHtml += `<th class="py-3 px-2 text-right whitespace-nowrap">${m.short}</th>`;
+  });
+  thead.innerHTML = thHtml;
+
+  // Linhas por cartão
+  let bodyHtml = '';
+  const monthSums = {};
+
+  const activeCards = allCards.filter(c => c.status === 'ativo');
+  const pausedCards = allCards.filter(c => c.status === 'pausado');
+
+  // Função auxiliar para renderizar linha de cartão
+  const renderCardRow = (c, isPaused = false) => {
+    let row = `
+      <tr class="hover:bg-slate-50 transition">
+        <td class="py-2.5 px-4 font-bold text-slate-800 whitespace-nowrap flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${c.cor || '#009EE3'}"></span>
+            <span>${escapeHTML(c.nome)}</span>
+            <span class="text-[10px] text-slate-400 font-normal">(${c.titular})</span>
+          </div>
+          <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold px-1.5 py-0.5 rounded bg-indigo-50" title="Ajustar faturas deste cartão">
+            ✏️
+          </button>
+        </td>
+    `;
+
+    projectedMonths.forEach((m) => {
+      const total = dbState.transactions
+        .filter((tx) => tx.mes === m.id && tx.formaPagamento === c.id && tx.tipo === 'despesa')
+        .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+      if (!isPaused) {
+        monthSums[m.id] = (monthSums[m.id] || 0) + total;
+      }
+
+      const isZero = total === 0;
+      row += `
+        <td class="py-2 px-1 text-right">
+          <button type="button" onclick="openInvoiceEditModal('${c.id}', '${m.id}')" class="group w-full py-1 px-1.5 rounded-lg hover:bg-indigo-50 border border-transparent hover:border-indigo-200 text-right transition flex items-center justify-end gap-1 cursor-pointer" title="Clique para alterar a fatura de ${escapeHTML(c.nome)} em ${m.short}">
+            <span class="font-mono text-xs ${isZero ? 'text-slate-300' : 'text-slate-900 font-bold'}">${formatBRL(total)}</span>
+            <i class="fa-solid fa-pen text-[9px] text-indigo-400 opacity-0 group-hover:opacity-100 transition"></i>
+          </button>
+        </td>
+      `;
+    });
+
+    row += `</tr>`;
+    return row;
+  };
+
+  // Seção de Cartões Ativos
+  if (activeCards.length > 0) {
+    bodyHtml += `
+      <tr class="bg-slate-100/50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <td colspan="${projectedMonths.length + 1}" class="py-1 px-4">Cartões Ativos (No Fluxo Operacional)</td>
+      </tr>
+    `;
+    activeCards.forEach((c) => {
+      bodyHtml += renderCardRow(c, false);
+    });
+  }
+
+  // Linha de Total Geral dos Cartões Ativos
+  bodyHtml += `
+    <tr class="bg-slate-100 font-bold border-t-2 border-b border-slate-200">
+      <td class="py-2.5 px-4 text-slate-900">Total Faturas Ativas</td>
+  `;
+  projectedMonths.forEach((m) => {
+    const totalMes = monthSums[m.id] || 0;
+    bodyHtml += `
+      <td class="py-2.5 px-2 text-right font-mono text-xs text-indigo-700">
+        ${formatBRL(totalMes)}
+      </td>
+    `;
+  });
+  bodyHtml += `</tr>`;
+
+  // Seção de Cartões Pausados (Cofre)
+  if (pausedCards.length > 0) {
+    bodyHtml += `
+      <tr class="bg-amber-100/40 text-[11px] font-bold uppercase tracking-wider text-amber-800">
+        <td colspan="${projectedMonths.length + 1}" class="py-1 px-4">Cofre de Regularização / Pausados (Isolados do Saldo Livre)</td>
+      </tr>
+    `;
+    pausedCards.forEach((c) => {
+      bodyHtml += renderCardRow(c, true);
+    });
+  }
+
+  tbody.innerHTML = bodyHtml;
+}
+
+
+// ============================================================
+// MODAL: AJUSTAR FATURA MANUALMENTE
+// ============================================================
+
+function openInvoiceEditModal(cardId, targetMonth = null) {
+  const modal = document.getElementById('modal-edit-invoice');
+  if (!modal) return;
+
+  const month = targetMonth || currentMonth;
+  const card = dbState?.cards?.find((c) => c.id === cardId);
+  if (!card) return;
+
+  document.getElementById('edit-invoice-card-id').value = cardId;
+  document.getElementById('edit-invoice-month').value = month;
+
+  // Atualizar Banner do Cartão
+  document.getElementById('edit-invoice-card-name').textContent = card.nome;
+  document.getElementById('edit-invoice-card-sub').textContent = `Titular: ${card.titular} • Status: ${card.status === 'ativo' ? '🟢 Ativo' : '🟠 Pausado no Cofre'}`;
+  document.getElementById('edit-invoice-card-color-dot').style.backgroundColor = card.cor || '#4f46e5';
+
+  // Obter valor atual da fatura neste mês
+  updateInvoiceModalValues(cardId, month);
+
+  // Reset Opção de Repetir
+  const repeatChk = document.getElementById('edit-invoice-repeat-check');
+  const repeatGrp = document.getElementById('edit-invoice-repeat-group');
+  if (repeatChk) repeatChk.checked = false;
+  if (repeatGrp) repeatGrp.classList.add('hidden');
+
+  // Esconder grade de meses
+  const gridContainer = document.getElementById('grid-all-invoices-container');
+  if (gridContainer) gridContainer.classList.add('hidden');
+  const toggleText = document.getElementById('grid-toggle-text');
+  if (toggleText) toggleText.textContent = 'Ver / Ajustar Todas as Faturas Mês a Mês';
+
+  modal.classList.remove('hidden');
+}
+
+function closeInvoiceEditModal() {
+  const modal = document.getElementById('modal-edit-invoice');
+  if (modal) modal.classList.add('hidden');
+}
+
+function onInvoiceMonthSelectChange() {
+  const cardId = document.getElementById('edit-invoice-card-id').value;
+  const month = document.getElementById('edit-invoice-month').value;
+  updateInvoiceModalValues(cardId, month);
+}
+
+function updateInvoiceModalValues(cardId, month) {
+  const currentTotal = dbState.transactions
+    .filter((tx) => tx.mes === month && tx.formaPagamento === cardId && tx.tipo === 'despesa')
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const badge = document.getElementById('edit-invoice-current-badge');
+  const valInput = document.getElementById('edit-invoice-val');
+
+  if (badge) badge.textContent = `Atual: ${formatBRL(currentTotal)}`;
+  if (valInput) valInput.value = currentTotal > 0 ? currentTotal.toFixed(2) : '';
+}
+
+function toggleRepeatMonthsInput(checked) {
+  const grp = document.getElementById('edit-invoice-repeat-group');
+  if (grp) {
+    if (checked) grp.classList.remove('hidden');
+    else grp.classList.add('hidden');
+  }
+}
+
+function toggleAllMonthsInvoiceGrid() {
+  const container = document.getElementById('grid-all-invoices-container');
+  const toggleText = document.getElementById('grid-toggle-text');
+  const cardId = document.getElementById('edit-invoice-card-id').value;
+  if (!container) return;
+
+  if (container.classList.contains('hidden')) {
+    container.classList.remove('hidden');
+    if (toggleText) toggleText.textContent = 'Ocultar Grade de Faturas';
+    renderAllMonthsGrid(cardId);
+  } else {
+    container.classList.add('hidden');
+    if (toggleText) toggleText.textContent = 'Ver / Ajustar Todas as Faturas Mês a Mês';
+  }
+}
+
+function renderAllMonthsGrid(cardId) {
+  const listEl = document.getElementById('grid-all-invoices-list');
+  if (!listEl) return;
+
+  let html = '';
+  MONTHS_LIST.forEach((m) => {
+    const total = dbState.transactions
+      .filter((tx) => tx.mes === m.id && tx.formaPagamento === cardId && tx.tipo === 'despesa')
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+    html += `
+      <div class="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200">
+        <span class="text-xs font-semibold text-slate-700">${m.label}</span>
+        <div class="relative w-32">
+          <span class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400 font-bold text-xs">R$</span>
+          <input type="number" step="0.01" min="0" data-month="${m.id}" value="${total > 0 ? total.toFixed(2) : ''}" placeholder="0,00" class="grid-month-invoice-input w-full pl-7 pr-2 py-1 text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500">
+        </div>
+      </div>
+    `;
+  });
+  listEl.innerHTML = html;
+}
+
+function handleSaveManualInvoice(e) {
+  e.preventDefault();
+
+  const cardId = document.getElementById('edit-invoice-card-id').value;
+  const month = document.getElementById('edit-invoice-month').value;
+  const newVal = parseFloat(document.getElementById('edit-invoice-val').value) || 0;
+  const repeat = document.getElementById('edit-invoice-repeat-check')?.checked;
+  const repeatQty = parseInt(document.getElementById('edit-invoice-repeat-qty')?.value || '1', 10);
+
+  const card = dbState?.cards?.find((c) => c.id === cardId);
+  if (!card) return;
+
+  const startIdx = MONTHS_LIST.findIndex((m) => m.id === month);
+  const totalMonthsToApply = (repeat && repeatQty > 1) ? repeatQty : 1;
+  const safeStartIdx = startIdx >= 0 ? startIdx : 0;
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  for (let i = 0; i < totalMonthsToApply; i++) {
+    const mIdx = safeStartIdx + i;
+    if (mIdx < MONTHS_LIST.length) {
+      const targetMonth = MONTHS_LIST[mIdx].id;
+
+      // Remove despesas anteriores deste cartão neste mês específico
+      dbState.transactions = dbState.transactions.filter(
+        (t) => !(t.formaPagamento === cardId && t.mes === targetMonth && t.tipo === 'despesa')
+      );
+
+      // Se o novo valor for maior que zero, adiciona o lançamento manual exato
+      if (newVal > 0) {
+        dbState.transactions.push({
+          id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${i}`,
+          tipo: 'despesa',
+          valor: newVal,
+          mes: targetMonth,
+          data: `${targetMonth}-10`,
+          descricao: `Fatura ${card.nome}`,
+          categoria: 'Outros',
+          formaPagamento: cardId,
+          responsavel: card.titular,
+          lancadoPor: currentUser,
+          parcelasTotal: totalMonthsToApply > 1 ? totalMonthsToApply : 1,
+          parcelaAtual: totalMonthsToApply > 1 ? (i + 1) : 1
+        });
+      }
+    }
+  }
+
+  saveDatabase(currentUser);
+  closeInvoiceEditModal();
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === month);
+  const monthName = monthObj ? monthObj.short : month;
+  showToast(`Fatura de ${card.nome} alterada para ${formatBRL(newVal)} em ${monthName}!`, 'success');
+}
+
+function saveAllMonthsGridInvoices() {
+  const cardId = document.getElementById('edit-invoice-card-id').value;
+  const card = dbState?.cards?.find((c) => c.id === cardId);
+  if (!card) return;
+
+  const inputs = document.querySelectorAll('.grid-month-invoice-input');
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  inputs.forEach((input) => {
+    const targetMonth = input.dataset.month;
+    const val = parseFloat(input.value) || 0;
+
+    // Remove lançamentos anteriores deste cartão no mês
+    dbState.transactions = dbState.transactions.filter(
+      (t) => !(t.formaPagamento === cardId && t.mes === targetMonth && t.tipo === 'despesa')
+    );
+
+    if (val > 0) {
+      dbState.transactions.push({
+        id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        tipo: 'despesa',
+        valor: val,
+        mes: targetMonth,
+        data: `${targetMonth}-10`,
+        descricao: `Fatura ${card.nome}`,
+        categoria: 'Outros',
+        formaPagamento: cardId,
+        responsavel: card.titular,
+        lancadoPor: currentUser,
+        parcelasTotal: 1,
+        parcelaAtual: 1
+      });
+    }
+  });
+
+  saveDatabase(currentUser);
+  closeInvoiceEditModal();
+  showToast(`Faturas de ${card.nome} atualizadas com sucesso para todos os meses!`, 'success');
+}
+
+
+// ============================================================
+// 9. ABA 4: TERCEIROS & EMPRÉSTIMOS
+// ============================================================
+
+function renderThirdPartyTab() {
+  if (!dbState) return;
+
+  const thirdPartyTxs = dbState.transactions.filter(
+    (tx) => tx.mes === currentMonth && (tx.tipo === 'terceiros' || tx.categoria.includes('Terceiros') || tx.responsavel === 'Terceiros')
+  );
+
+  // Mapeamento de receitas x despesas de terceiros
+  let receivables = 0;
+  let payables = 0;
+
+  thirdPartyTxs.forEach((tx) => {
+    const val = parseFloat(tx.valor) || 0;
+    // Se for receita de terceiros (a receber)
+    if (tx.tipo === 'receita') {
+      receivables += val;
+    } else {
+      payables += val;
+    }
+  });
+
+  const net = receivables - payables;
+
+  document.getElementById('thirdparty-receivables').textContent = formatBRL(receivables);
+  document.getElementById('thirdparty-payables').textContent = formatBRL(payables);
+  document.getElementById('thirdparty-net').textContent = formatBRL(net);
+
+  const container = document.getElementById('thirdparty-transactions-list');
+  if (!container) return;
+
+  if (thirdPartyTxs.length === 0) {
+    container.innerHTML = `
+      <div class="p-8 text-center text-slate-400 text-xs">
+        Nenhuma movimentação de terceiros ou empréstimos neste mês.
+      </div>
+    `;
+    return;
+  }
+
+  let html = '';
+  thirdPartyTxs.forEach((tx) => {
+    const userEmoji = tx.lancadoPor === 'Victor' ? '🧔' : '👩';
+    html += `
+      <div class="py-3 px-2 flex items-center justify-between hover:bg-slate-50 transition rounded-xl">
+        <div class="min-w-0">
+          <p class="text-xs font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</p>
+          <p class="text-[11px] text-slate-400">
+            ${formatDateBr(tx.data)} • Lançado por ${userEmoji} ${tx.lancadoPor}
+          </p>
+        </div>
+        <div class="flex items-center gap-3 flex-shrink-0 ml-3">
+          <span class="text-xs font-bold text-blue-700">${formatBRL(tx.valor)}</span>
+          <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="text-slate-400 hover:text-rose-600 transition" title="Excluir">
+            <i class="fa-solid fa-trash text-xs"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
+}
+
+
+// ============================================================
+// 10. MODAL: NOVO / EDITAR LANÇAMENTO & PARCELAMENTO AUTOMÁTICO
+// ============================================================
+
+function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = null) {
+  const modal = document.getElementById('modal-transaction');
+  const title = document.getElementById('transaction-modal-title');
+  const form = modal.querySelector('form');
+  form.reset();
+
+  document.getElementById('tx-id').value = '';
+  document.getElementById('tx-mes').value = (prefill && prefill.mes) ? prefill.mes : currentMonth;
+  document.getElementById('tx-parcelas').value = (prefill && prefill.parcelas) ? prefill.parcelas : '1';
+  updateInstallmentPreview();
+
+  if (txIdToEdit) {
+    title.textContent = 'Editar Lançamento';
+    const tx = dbState.transactions.find((t) => t.id === txIdToEdit);
+    if (tx) {
+      document.getElementById('tx-id').value = tx.id;
+      document.getElementById('tx-valor').value = tx.valor;
+      document.getElementById('tx-mes').value = tx.mes || currentMonth;
+      document.getElementById('tx-descricao').value = tx.descricao;
+      document.getElementById('tx-categoria').value = tx.categoria;
+      document.getElementById('tx-responsavel').value = tx.responsavel || 'Casa';
+      document.getElementById('tx-formapagamento').value = tx.formaPagamento;
+
+      const radios = form.querySelectorAll('input[name="tx-tipo"]');
+      radios.forEach((r) => { if (r.value === tx.tipo) r.checked = true; });
+
+      // Desabilita parcelamento em edição
+      document.getElementById('tx-installment-group').classList.add('hidden');
+    }
+  } else {
+    title.textContent = 'Novo Lançamento';
+    document.getElementById('tx-installment-group').classList.remove('hidden');
+
+    const effectiveType = (prefill && prefill.tipo) ? prefill.tipo : (defaultType || 'despesa');
+    const radios = form.querySelectorAll('input[name="tx-tipo"]');
+    radios.forEach((r) => { if (r.value === effectiveType) r.checked = true; });
+    onTxTypeChange(effectiveType);
+
+    if (prefill) {
+      if (prefill.valor) document.getElementById('tx-valor').value = prefill.valor;
+      if (prefill.descricao) document.getElementById('tx-descricao').value = prefill.descricao;
+      if (prefill.categoria) document.getElementById('tx-categoria').value = prefill.categoria;
+      if (prefill.responsavel) document.getElementById('tx-responsavel').value = prefill.responsavel;
+      if (prefill.formaPagamento) document.getElementById('tx-formapagamento').value = prefill.formaPagamento;
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeTransactionModal() {
+  document.getElementById('modal-transaction').classList.add('hidden');
+}
+
+function onTxTypeChange(type) {
+  const catSelect = document.getElementById('tx-categoria');
+  const paymentGroup = document.getElementById('tx-payment-group');
+  const installmentGroup = document.getElementById('tx-installment-group');
+
+  if (type === 'receita') {
+    catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
+    if (installmentGroup) installmentGroup.classList.add('hidden');
+  } else if (type === 'terceiros') {
+    catSelect.value = 'Terceiros / Empréstimos';
+    if (installmentGroup) installmentGroup.classList.add('hidden');
+  } else {
+    catSelect.value = 'Pets / Gatos';
+    if (installmentGroup) installmentGroup.classList.remove('hidden');
+  }
+}
+
+function updateInstallmentPreview() {
+  const qty = parseInt(document.getElementById('tx-parcelas')?.value || '1', 10);
+  const valTotal = parseFloat(document.getElementById('tx-valor')?.value || '0');
+  const preview = document.getElementById('tx-installment-preview');
+  if (!preview) return;
+
+  if (qty <= 1) {
+    preview.textContent = 'Lançamento único no mês selecionado.';
+    return;
+  }
+
+  const startMonth = document.getElementById('tx-mes')?.value || currentMonth;
+  const startIdx = MONTHS_LIST.findIndex((m) => m.id === startMonth);
+  const parcelVal = valTotal > 0 ? (valTotal / qty).toFixed(2) : '0,00';
+
+  let monthsText = '';
+  if (startIdx >= 0) {
+    const endIdx = Math.min(startIdx + qty - 1, MONTHS_LIST.length - 1);
+    monthsText = `de ${MONTHS_LIST[startIdx].short} até ${MONTHS_LIST[endIdx].short}`;
+  }
+
+  preview.textContent = `Serão geradas ${qty} parcelas de ${formatBRL(parcelVal)} (${monthsText}).`;
+}
+
+// Ouvinte para atualizar preview de parcelas ao digitar o valor
+document.getElementById('tx-valor')?.addEventListener('input', updateInstallmentPreview);
+
+function handleSaveTransaction(e) {
+  e.preventDefault();
+
+  const txId = document.getElementById('tx-id').value;
+  const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value || 'despesa';
+  const valorTotal = parseFloat(document.getElementById('tx-valor').value);
+  const mesInicial = document.getElementById('tx-mes').value;
+  const descricao = document.getElementById('tx-descricao').value.trim();
+  const categoria = document.getElementById('tx-categoria').value;
+  const responsavel = document.getElementById('tx-responsavel').value;
+  const formaPagamento = document.getElementById('tx-formapagamento').value;
+  const parcelas = parseInt(document.getElementById('tx-parcelas').value || '1', 10);
+
+  if (!descricao || isNaN(valorTotal) || valorTotal <= 0) {
+    showToast('Preencha um valor e descrição válidos!', 'warning');
+    return;
+  }
+
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  // Caso 1: Edição de Lançamento Existente
+  if (txId) {
+    const existingIdx = dbState.transactions.findIndex((t) => t.id === txId);
+    if (existingIdx >= 0) {
+      dbState.transactions[existingIdx] = {
+        ...dbState.transactions[existingIdx],
+        tipo,
+        valor: valorTotal,
+        mes: mesInicial,
+        descricao,
+        categoria,
+        responsavel,
+        formaPagamento,
+        lancadoPor: currentUser
+      };
+      saveDatabase(currentUser);
+      closeTransactionModal();
+      showToast('Lançamento atualizado com sucesso!', 'success');
+      return;
+    }
+  }
+
+  // Caso 2: Novo Lançamento com Parcelamento Automático (1x a 12x)
+  if (parcelas <= 1) {
+    const newTx = {
+      id: 'tx_' + Date.now(),
+      tipo,
+      valor: valorTotal,
+      mes: mesInicial,
+      data: todayStr,
+      descricao,
+      categoria,
+      responsavel,
+      formaPagamento,
+      lancadoPor: currentUser,
+      parcelasTotal: 1,
+      parcelaAtual: 1
+    };
+    dbState.transactions.push(newTx);
+  } else {
+    const startIdx = MONTHS_LIST.findIndex((m) => m.id === mesInicial);
+    const parcelaId = 'parc_' + Date.now();
+    const valorParcela = parseFloat((valorTotal / parcelas).toFixed(2));
+
+    for (let i = 0; i < parcelas; i++) {
+      const monthIdx = startIdx + i;
+      // Garante que não ultrapasse os meses mapeados
+      const targetMonth = monthIdx < MONTHS_LIST.length ? MONTHS_LIST[monthIdx].id : MONTHS_LIST[MONTHS_LIST.length - 1].id;
+
+      const pTx = {
+        id: `tx_${Date.now()}_${i + 1}`,
+        tipo,
+        valor: valorParcela,
+        mes: targetMonth,
+        data: todayStr,
+        descricao: `${descricao} (${i + 1}/${parcelas})`,
+        categoria,
+        responsavel,
+        formaPagamento,
+        lancadoPor: currentUser,
+        parcelasTotal: parcelas,
+        parcelaAtual: i + 1,
+        parcelaId: parcelaId
+      };
+      dbState.transactions.push(pTx);
+    }
+  }
+
+  saveDatabase(currentUser);
+  closeTransactionModal();
+  showToast(parcelas > 1 ? `${parcelas} parcelas projetadas com sucesso!` : 'Lançamento salvo com sucesso!', 'success');
+}
+
+function confirmDeleteTransaction(txId) {
+  const tx = dbState.transactions.find((t) => t.id === txId);
+  if (!tx) return;
+
+  if (tx.parcelaId) {
+    if (confirm(`Este lançamento faz parte de uma compra parcelada (${tx.descricao}). Deseja excluir TODAS as parcelas deste grupo? (Clique Cancelar para excluir apenas esta parcela)`)) {
+      dbState.transactions = dbState.transactions.filter((t) => t.parcelaId !== tx.parcelaId);
+      saveDatabase(currentUser);
+      showToast('Todas as parcelas foram excluídas.', 'info');
+      return;
+    }
+  }
+
+  if (confirm(`Deseja excluir "${tx.descricao}" no valor de ${formatBRL(tx.valor)}?`)) {
+    dbState.transactions = dbState.transactions.filter((t) => t.id !== txId);
+    saveDatabase(currentUser);
+    showToast('Lançamento excluído!', 'info');
+  }
+}
+
+
+// ============================================================
+// 11. MODAL: ADICIONAR / EDITAR CARTÕES & COFRE
+// ============================================================
+
+function openCardModal(cardIdToEdit = null) {
+  const modal = document.getElementById('modal-card');
+  const form = modal.querySelector('form');
+  form.reset();
+
+  const title = document.getElementById('card-modal-title');
+  const deleteBtn = document.getElementById('card-delete-btn');
+
+  document.getElementById('card-id').value = '';
+  document.getElementById('card-cor').value = '#009EE3';
+
+  // Reset seção de faturas em aberto
+  const chk = document.getElementById('card-has-installments');
+  const fields = document.getElementById('card-installments-fields');
+  if (chk) chk.checked = false;
+  if (fields) fields.classList.add('hidden');
+  const descInput = document.getElementById('card-installments-desc');
+  const valInput = document.getElementById('card-installments-val');
+  const qtyInput = document.getElementById('card-installments-qty');
+  const startSelect = document.getElementById('card-installments-start');
+  const catSelect = document.getElementById('card-installments-cat');
+  if (descInput) descInput.value = '';
+  if (valInput) valInput.value = '';
+  if (qtyInput) qtyInput.value = '12';
+  if (startSelect) startSelect.value = currentMonth;
+  if (catSelect) catSelect.value = 'Outros';
+  updateCardInstallmentPreview();
+
+  if (cardIdToEdit) {
+    title.textContent = 'Editar Cartão / Dívida';
+    deleteBtn.classList.remove('hidden');
+
+    const card = dbState.cards.find((c) => c.id === cardIdToEdit);
+    if (card) {
+      document.getElementById('card-id').value = card.id;
+      document.getElementById('card-nome').value = card.nome;
+      document.getElementById('card-titular').value = card.titular;
+      document.getElementById('card-status').value = card.status;
+      document.getElementById('card-saldo').value = card.status === 'ativo' ? (card.limite || 0) : (card.saldoReferencia || 0);
+      document.getElementById('card-cor').value = card.cor || '#009EE3';
+      document.getElementById('card-obs').value = card.obs || '';
+
+      onCardStatusChange(card.status);
+    }
+  } else {
+    title.textContent = 'Novo Cartão';
+    deleteBtn.classList.add('hidden');
+    onCardStatusChange('ativo');
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeCardModal() {
+  document.getElementById('modal-card').classList.add('hidden');
+}
+
+function onCardStatusChange(status) {
+  const balanceLabel = document.getElementById('card-balance-label');
+  const balanceHint = document.getElementById('card-balance-hint');
+
+  if (status === 'ativo') {
+    balanceLabel.textContent = 'Limite do Cartão (R$)';
+    balanceHint.textContent = 'Entra no fluxo mensal operacional e no cálculo do Saldo Livre.';
+  } else {
+    balanceLabel.textContent = 'Saldo de Referência / Dívida Congelada (R$)';
+    balanceHint.textContent = 'Ficará isolado no Cofre de Regularização sem descontar do Saldo Livre.';
+  }
+}
+
+function setCardColor(hex) {
+  document.getElementById('card-cor').value = hex;
+}
+
+function toggleCardInstallmentFields(checked) {
+  const fields = document.getElementById('card-installments-fields');
+  if (fields) {
+    if (checked) {
+      fields.classList.remove('hidden');
+      updateCardInstallmentPreview();
+    } else {
+      fields.classList.add('hidden');
+    }
+  }
+}
+
+function updateCardInstallmentPreview() {
+  const val = parseFloat(document.getElementById('card-installments-val')?.value || '0');
+  const qty = parseInt(document.getElementById('card-installments-qty')?.value || '12', 10);
+  const startMonth = document.getElementById('card-installments-start')?.value || currentMonth;
+  const preview = document.getElementById('card-installments-preview');
+  if (!preview) return;
+
+  if (val <= 0 || isNaN(val) || qty <= 0 || isNaN(qty)) {
+    preview.textContent = 'Informe o valor e a quantidade de parcelas.';
+    return;
+  }
+
+  const total = val * qty;
+  const startIdx = MONTHS_LIST.findIndex((m) => m.id === startMonth);
+  let rangeText = '';
+  if (startIdx >= 0) {
+    const endIdx = Math.min(startIdx + qty - 1, MONTHS_LIST.length - 1);
+    rangeText = `de ${MONTHS_LIST[startIdx].short} até ${MONTHS_LIST[endIdx].short}`;
+  }
+
+  preview.innerHTML = `Serão geradas <strong>${qty}x de ${formatBRL(val)}</strong> (Total: <strong class="text-indigo-900">${formatBRL(total)}</strong>) ${rangeText}.`;
+}
+
+function applyInstallmentTotalToBalance() {
+  const val = parseFloat(document.getElementById('card-installments-val')?.value || '0');
+  const qty = parseInt(document.getElementById('card-installments-qty')?.value || '12', 10);
+  if (val > 0 && qty > 0) {
+    const total = (val * qty).toFixed(2);
+    const saldoInput = document.getElementById('card-saldo');
+    if (saldoInput) {
+      saldoInput.value = total;
+      showToast(`Saldo de referência preenchido com ${formatBRL(total)}`, 'info');
+    }
+  } else {
+    showToast('Informe o valor e a quantidade de parcelas primeiro.', 'warning');
+  }
+}
+
+function handleSaveCard(e) {
+  e.preventDefault();
+
+  const cardId = document.getElementById('card-id').value;
+  const nome = document.getElementById('card-nome').value.trim();
+  const titular = document.getElementById('card-titular').value;
+  const status = document.getElementById('card-status').value;
+  const saldo = parseFloat(document.getElementById('card-saldo').value) || 0;
+  const cor = document.getElementById('card-cor').value;
+  const obs = document.getElementById('card-obs').value.trim();
+
+  if (!nome) {
+    showToast('Informe o nome do cartão!', 'warning');
+    return;
+  }
+
+  let finalId = cardId;
+  if (!finalId) {
+    finalId = 'c_' + Date.now();
+  }
+
+  const cardObj = {
+    id: finalId,
+    nome,
+    titular,
+    status,
+    cor,
+    obs,
+    limite: status === 'ativo' ? saldo : 0,
+    saldoReferencia: status === 'pausado' ? saldo : 0
+  };
+
+  const existingIdx = dbState.cards.findIndex((c) => c.id === finalId);
+  if (existingIdx >= 0) {
+    dbState.cards[existingIdx] = cardObj;
+  } else {
+    dbState.cards.push(cardObj);
+  }
+
+  // Lançar faturas em aberto parceladas (ex: Inter 12x de R$ 282,23)
+  const hasInstallments = document.getElementById('card-has-installments')?.checked;
+  if (hasInstallments) {
+    const instVal = parseFloat(document.getElementById('card-installments-val')?.value || '0');
+    const instQty = parseInt(document.getElementById('card-installments-qty')?.value || '12', 10);
+    const instStart = document.getElementById('card-installments-start')?.value || currentMonth;
+    const instDesc = document.getElementById('card-installments-desc')?.value.trim();
+    const instCat = document.getElementById('card-installments-cat')?.value || 'Outros';
+
+    if (instVal > 0 && instQty > 0) {
+      const startIdx = MONTHS_LIST.findIndex((m) => m.id === instStart);
+      const safeStartIdx = startIdx >= 0 ? startIdx : 0;
+      const todayStr = new Date().toISOString().split('T')[0];
+      const parcelaGroup = 'parc_card_' + finalId + '_' + Date.now();
+
+      for (let i = 0; i < instQty; i++) {
+        const mIdx = safeStartIdx + i;
+        if (mIdx < MONTHS_LIST.length) {
+          dbState.transactions.push({
+            id: `tx_card_${Date.now()}_${i + 1}`,
+            tipo: 'despesa',
+            valor: instVal,
+            mes: MONTHS_LIST[mIdx].id,
+            data: todayStr,
+            descricao: `${instDesc || 'Fatura ' + nome} (${i + 1}/${instQty})`,
+            categoria: instCat,
+            responsavel: titular,
+            formaPagamento: finalId,
+            lancadoPor: currentUser,
+            parcelasTotal: instQty,
+            parcelaAtual: i + 1,
+            parcelaId: parcelaGroup
+          });
+        }
+      }
+      showToast(`Cartão ${nome} salvo e ${instQty} parcelas de ${formatBRL(instVal)} lançadas!`, 'success');
+    }
+  }
+
+  saveDatabase(currentUser);
+  closeCardModal();
+  showToast(`Cartão ${nome} salvo com sucesso!`, 'success');
+}
+
+function handleDeleteCard() {
+  const cardId = document.getElementById('card-id').value;
+  if (!cardId) return;
+
+  const card = dbState.cards.find((c) => c.id === cardId);
+  if (!card) return;
+
+  if (confirm(`Deseja realmente remover o cartão "${card.nome}"?`)) {
+    dbState.cards = dbState.cards.filter((c) => c.id !== cardId);
+    saveDatabase(currentUser);
+    closeCardModal();
+    showToast(`Cartão ${card.nome} removido!`, 'info');
+  }
+}
+
+
+// ============================================================
+// 12. MODAL: TETOS MENSAIS
+// ============================================================
+
+function openBudgetsModal() {
+  const modal = document.getElementById('modal-budgets');
+  const budgets = dbState.budgets || DEFAULT_DATABASE.budgets;
+
+  document.getElementById('budget-input-pets').value = budgets.pets || 600;
+  document.getElementById('budget-input-mercado').value = budgets.mercado || 1800;
+  document.getElementById('budget-input-delivery').value = budgets.delivery || 450;
+  document.getElementById('budget-input-lazer').value = budgets.lazer || 500;
+
+  modal.classList.remove('hidden');
+}
+
+function closeBudgetsModal() {
+  document.getElementById('modal-budgets').classList.add('hidden');
+}
+
+function handleSaveBudgets(e) {
+  e.preventDefault();
+
+  dbState.budgets = {
+    pets: parseFloat(document.getElementById('budget-input-pets').value) || 600,
+    mercado: parseFloat(document.getElementById('budget-input-mercado').value) || 1800,
+    delivery: parseFloat(document.getElementById('budget-input-delivery').value) || 450,
+    lazer: parseFloat(document.getElementById('budget-input-lazer').value) || 500,
+  };
+
+  saveDatabase(currentUser);
+  closeBudgetsModal();
+  showToast('Tetos mensais atualizados!', 'success');
+}
+
+
+// ============================================================
+// 13. EXPORTAÇÃO EXCEL (.XLSX COM 3 ABAS)
+// ============================================================
+
+function exportToExcel() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Biblioteca SheetJS ainda carregando...', 'warning');
+    return;
+  }
+
+  try {
+    const wb = XLSX.utils.book_new();
+
+    // ---------------------------------------------------------
+    // ABA 1: Lancamentos
+    // ---------------------------------------------------------
+    const cardMap = {};
+    (dbState.cards || []).forEach((c) => { cardMap[c.id] = c.nome; });
+
+    const rawLancamentos = dbState.transactions.map((tx) => ({
+      'ID': tx.id,
+      'Data': tx.data || '',
+      'Mês Referência': tx.mes,
+      'Descrição': tx.descricao,
+      'Tipo': tx.tipo.toUpperCase(),
+      'Categoria': tx.categoria,
+      'Forma de Pagamento': formatPaymentMethodName(tx.formaPagamento, cardMap),
+      'Responsável': tx.responsavel || 'Casa',
+      'Lançado Por': tx.lancadoPor || 'Casal',
+      'Valor (R$)': parseFloat(tx.valor),
+      'Parcela': tx.parcelasTotal > 1 ? `${tx.parcelaAtual}/${tx.parcelasTotal}` : 'À vista'
+    }));
+
+    const wsLancamentos = XLSX.utils.json_to_sheet(rawLancamentos);
+    XLSX.utils.book_append_sheet(wb, wsLancamentos, 'Lancamentos');
+
+    // ---------------------------------------------------------
+    // ABA 2: Resumo_Mensal
+    // ---------------------------------------------------------
+    const activeCardIds = new Set(
+      (dbState.cards || []).filter((c) => c.status === 'ativo').map((c) => c.id)
+    );
+
+    const rawResumo = MONTHS_LIST.map((m) => {
+      const txs = dbState.transactions.filter((t) => t.mes === m.id);
+
+      const rec = txs
+        .filter((t) => t.tipo === 'receita')
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
+
+      const fixas = txs
+        .filter((t) => t.tipo === 'despesa' && !activeCardIds.has(t.formaPagamento))
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
+
+      const cartoes = txs
+        .filter((t) => t.tipo === 'despesa' && activeCardIds.has(t.formaPagamento))
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
+
+      const saldo = rec - fixas - cartoes;
+
+      const gatos = txs
+        .filter((t) => t.tipo === 'despesa' && (t.categoria.includes('Pets') || t.categoria.includes('Gatos')))
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
+
+      const mercado = txs
+        .filter((t) => t.tipo === 'despesa' && t.categoria.includes('Mercado'))
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
+
+      return {
+        'Mês': m.label,
+        'Receita Líquida Real (R$)': rec,
+        'Contas Fixas e Var (R$)': fixas,
+        'Cartões Ativos (R$)': cartoes,
+        'Saldo Livre (R$)': saldo,
+        'Gastos Gatos (R$)': gatos,
+        'Gastos Mercado (R$)': mercado
+      };
+    });
+
+    const wsResumo = XLSX.utils.json_to_sheet(rawResumo);
+    XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo_Mensal');
+
+    // ---------------------------------------------------------
+    // ABA 3: Cartoes_e_Dividas
+    // ---------------------------------------------------------
+    const rawCartoes = (dbState.cards || []).map((c) => ({
+      'Nome do Cartão': c.nome,
+      'Titular': c.titular,
+      'Status': c.status === 'ativo' ? 'Ativo no Fluxo' : 'Pausado no Cofre',
+      'Limite (R$)': c.limite || 0,
+      'Saldo Dívida Congelada (R$)': c.saldoReferencia || 0,
+      'Observação': c.obs || ''
+    }));
+
+    const wsCartoes = XLSX.utils.json_to_sheet(rawCartoes);
+    XLSX.utils.book_append_sheet(wb, wsCartoes, 'Cartoes_e_Dividas');
+
+    // Baixa o arquivo Excel
+    const fileName = `Financas_Casal_Gatos_${currentMonth}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast('Planilha Excel baixada com sucesso!', 'success');
+
+  } catch (err) {
+    console.error('Erro ao gerar Excel:', err);
+    showToast('Erro ao exportar planilha Excel.', 'error');
+  }
+}
+
+
+// ============================================================
+// 14. BACKUP & RESTAURAÇÃO (.JSON) & ALTERAÇÃO DE PIN
+// ============================================================
+
+function exportBackupJSON() {
+  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(dbState, null, 2));
+  const dlAnchor = document.createElement('a');
+  dlAnchor.setAttribute('href', dataStr);
+  dlAnchor.setAttribute('download', `backup_financas_casal_${currentMonth}.json`);
+  dlAnchor.click();
+  showToast('Arquivo de backup exportado!', 'success');
+}
+
+function importBackupJSON(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (imported && imported.cards && imported.transactions) {
+        dbState = imported;
+        saveDatabase(currentUser);
+        showToast('Backup importado e sincronizado com sucesso!', 'success');
+      } else {
+        showToast('Estrutura de arquivo JSON inválida!', 'error');
+      }
+    } catch (err) {
+      showToast('Falha ao processar arquivo JSON.', 'error');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function handleUpdatePin(e) {
+  e.preventDefault();
+
+  const currentEntered = document.getElementById('pin-current').value;
+  const newPin = document.getElementById('pin-new').value;
+
+  if (currentEntered !== (dbState.pin || '2026')) {
+    showToast('PIN atual incorreto!', 'error');
+    return;
+  }
+
+  if (!newPin || newPin.length !== 4 || isNaN(newPin)) {
+    showToast('O novo PIN deve conter exatamente 4 números.', 'warning');
+    return;
+  }
+
+  dbState.pin = newPin;
+  saveDatabase(currentUser);
+  document.getElementById('pin-current').value = '';
+  document.getElementById('pin-new').value = '';
+  showToast('PIN compartilhado alterado com sucesso!', 'success');
+}
+
+function resetToFactoryData() {
+  if (confirm('Atenção: Deseja restaurar os dados de demonstração originais? Isso substituirá as alterações atuais.')) {
+    dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+    saveDatabase(currentUser);
+    showToast('Dados restaurados para o padrão!', 'info');
+  }
+}
+
+
+// ============================================================
+// 15. CONFIGURAÇÃO DO FIREBASE (MODAL / PAINEL)
+// ============================================================
+
+function openFirebaseSettingsModal() {
+  switchTab('settings');
+  const section = document.getElementById('firebase-json-input');
+  if (section) section.scrollIntoView({ behavior: 'smooth' });
+}
+
+function parseFirebaseConfigString(raw) {
+  let cleaned = raw.trim();
+  if (cleaned.startsWith('const ') || cleaned.startsWith('var ') || cleaned.startsWith('let ')) {
+    cleaned = cleaned.replace(/^(const|var|let)\s+[a-zA-Z0-9_$]+\s*=\s*/, '');
+  }
+  cleaned = cleaned.replace(/;\s*$/, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch (e) {
+    try {
+      const fn = new Function('return (' + cleaned + ');');
+      return fn();
+    } catch (e2) {
+      throw new Error('Formato inválido');
+    }
+  }
+}
+
+function saveFirebaseConfig() {
+  const jsonRaw = document.getElementById('firebase-json-input')?.value.trim();
+  if (!jsonRaw) {
+    showToast('Cole a configuração do Firebase.', 'warning');
+    return;
+  }
+
+  try {
+    const parsed = parseFirebaseConfigString(jsonRaw);
+    if (!parsed || !parsed.projectId || !parsed.apiKey) {
+      showToast('Configuração inválida: certifique-se de incluir apiKey e projectId.', 'error');
+      return;
+    }
+
+    localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(parsed, null, 2));
+    initFirebaseIntegration();
+    showToast('Configuração salva! Sincronizando com o Firebase...', 'success');
+  } catch (err) {
+    showToast('Formato inválido! Verifique a formatação do texto.', 'error');
+  }
+}
+
+async function testFirebaseConnection() {
+  if (!firestoreDb) {
+    showToast('Firebase ainda não configurado ou desconectado.', 'warning');
+    return;
+  }
+
+  try {
+    updateSyncBadgeUI('syncing', 'Testando...');
+    const docRef = firestoreDb.collection('financas_casal').doc('workspace_victor_rafaela');
+    await docRef.get();
+    updateSyncBadgeUI('online', 'Sincronizado');
+    showToast('Conexão com o Firebase Firestore testada com sucesso!', 'success');
+  } catch (err) {
+    console.error('Erro no teste do Firebase:', err);
+    updateSyncBadgeUI('offline', 'Falha no Teste');
+    showToast('Falha ao conectar com o Firebase. Verifique regras do Firestore.', 'error');
+  }
+}
+
+
+// ============================================================
+// 16. REGISTRO DO SERVICE WORKER (PWA) & UTILITÁRIOS
+// ============================================================
+
+function registerPWA() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => console.log('[PWA] Service Worker registrado:', reg.scope))
+        .catch((err) => console.warn('[PWA] Falha ao registrar Service Worker:', err));
+    });
+  }
+}
+
+function formatBRL(val) {
+  const num = parseFloat(val) || 0;
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  }).format(num);
+}
+
+function formatDateBr(dateStr) {
+  if (!dateStr) return '';
+  const parts = dateStr.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}`;
+  }
+  return dateStr;
+}
+
+function escapeHTML(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+
+  const toast = document.createElement('div');
+  const bgColors = {
+    success: 'bg-emerald-600 text-white',
+    warning: 'bg-amber-500 text-white',
+    error: 'bg-rose-600 text-white',
+    info: 'bg-slate-900 text-white'
+  };
+
+  const icons = {
+    success: 'fa-circle-check',
+    warning: 'fa-triangle-exclamation',
+    error: 'fa-circle-xmark',
+    info: 'fa-circle-info'
+  };
+
+  toast.className = `toast-item px-4 py-3 rounded-2xl text-xs font-semibold flex items-center gap-2.5 ${bgColors[type] || bgColors.info} animate-slide-up`;
+  toast.innerHTML = `
+    <i class="fa-solid ${icons[type] || icons.info} text-sm"></i>
+    <span>${escapeHTML(message)}</span>
+  `;
+
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(10px)';
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+
+
+// ============================================================
+// 17. ASSISTENTE FINANCEIRO IA (MIA & GOOGLE GEMINI 2.5 FLASH)
+// ============================================================
+
+const GEMINI_API_KEY_STORAGE = 'financas_gemini_api_key';
+let isAIChatDrawerOpen = false;
+let aiChatConversationHistory = [];
+
+/**
+ * Inicializa os controles e estado da IA Gemini
+ */
+function initGeminiAssistant() {
+  const savedKey = getGeminiApiKey();
+  const settingsInput = document.getElementById('gemini-api-key-settings-input');
+  const modalInput = document.getElementById('modal-gemini-input');
+
+  if (settingsInput && savedKey) settingsInput.value = savedKey;
+  if (modalInput && savedKey) modalInput.value = savedKey;
+
+  updateGeminiKeyUI();
+}
+
+/**
+ * Recupera a chave salva
+ */
+function getGeminiApiKey() {
+  return (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
+}
+
+/**
+ * Salva a chave de API e atualiza toda a interface
+ */
+function saveGeminiApiKey(key) {
+  const trimmed = (key || '').trim();
+  if (trimmed) {
+    localStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
+    showToast('Chave do Google Gemini salva com sucesso!', 'success');
+  } else {
+    localStorage.removeItem(GEMINI_API_KEY_STORAGE);
+    showToast('Chave do Gemini removida. Modo Offline ativado.', 'info');
+  }
+
+  const settingsInput = document.getElementById('gemini-api-key-settings-input');
+  const modalInput = document.getElementById('modal-gemini-input');
+  if (settingsInput) settingsInput.value = trimmed;
+  if (modalInput) modalInput.value = trimmed;
+
+  updateGeminiKeyUI();
+}
+
+function saveGeminiApiKeyFromModal() {
+  const input = document.getElementById('modal-gemini-input');
+  const val = input ? input.value : '';
+  saveGeminiApiKey(val);
+  closeGeminiKeyModal();
+}
+
+function saveGeminiApiKeyFromSettings() {
+  const input = document.getElementById('gemini-api-key-settings-input');
+  const val = input ? input.value : '';
+  saveGeminiApiKey(val);
+}
+
+function clearGeminiApiKey() {
+  saveGeminiApiKey('');
+  closeGeminiKeyModal();
+}
+
+function openGeminiKeyModal() {
+  const modal = document.getElementById('modal-gemini-key');
+  const input = document.getElementById('modal-gemini-input');
+  if (input) input.value = getGeminiApiKey();
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeGeminiKeyModal() {
+  const modal = document.getElementById('modal-gemini-key');
+  if (modal) modal.classList.add('hidden');
+}
+
+function toggleGeminiKeyVisibility() {
+  const input = document.getElementById('modal-gemini-input');
+  const icon = document.getElementById('gemini-eye-icon');
+  if (!input) return;
+
+  if (input.type === 'password') {
+    input.type = 'text';
+    if (icon) {
+      icon.classList.remove('fa-eye');
+      icon.classList.add('fa-eye-slash');
+    }
+  } else {
+    input.type = 'password';
+    if (icon) {
+      icon.classList.remove('fa-eye-slash');
+      icon.classList.add('fa-eye');
+    }
+  }
+}
+
+/**
+ * Atualiza selos e badges visuais do Gemini
+ */
+function updateGeminiKeyUI() {
+  const key = getGeminiApiKey();
+  const statusPill = document.getElementById('gemini-status-pill');
+  const statusChat = document.getElementById('ai-key-status-text');
+
+  if (key) {
+    if (statusPill) {
+      statusPill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full self-start sm:self-auto bg-emerald-100 text-emerald-800 flex items-center gap-1.5';
+      statusPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Gemini 2.5 Ativo';
+    }
+    if (statusChat) {
+      statusChat.innerHTML = '<span class="text-emerald-600 font-bold">● Gemini 2.5 Flash Ativo</span> • Configurar';
+    }
+  } else {
+    if (statusPill) {
+      statusPill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full self-start sm:self-auto bg-slate-100 text-slate-600 flex items-center gap-1.5';
+      statusPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span> Modo Offline (Sem chave)';
+    }
+    if (statusChat) {
+      statusChat.innerHTML = '<span class="text-indigo-600 underline">Inserir Chave Gratuita</span>';
+    }
+  }
+}
+
+/**
+ * Abre ou fecha a gaveta do Chat IA
+ */
+function toggleAIChatModal(forceState) {
+  const drawer = document.getElementById('ai-chat-window');
+  if (!drawer) return;
+
+  if (typeof forceState === 'boolean') {
+    isAIChatDrawerOpen = forceState;
+  } else {
+    isAIChatDrawerOpen = !isAIChatDrawerOpen;
+  }
+
+  if (isAIChatDrawerOpen) {
+    drawer.classList.remove('scale-95', 'opacity-0', 'pointer-events-none');
+    drawer.classList.add('scale-100', 'opacity-100', 'pointer-events-auto');
+    refreshAIChatContext();
+    setTimeout(() => {
+      document.getElementById('ai-chat-input')?.focus();
+      scrollAIChatToBottom();
+    }, 150);
+  } else {
+    drawer.classList.add('scale-95', 'opacity-0', 'pointer-events-none');
+    drawer.classList.remove('scale-100', 'opacity-100', 'pointer-events-auto');
+  }
+}
+
+/**
+ * Limpa o histórico visual e em memória
+ */
+function clearAIChatHistory() {
+  aiChatConversationHistory = [];
+  const container = document.getElementById('ai-chat-messages');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div class="flex gap-2.5 items-start">
+      <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm text-[11px]">
+        <i class="fa-solid fa-cat"></i>
+      </div>
+      <div class="bg-white border border-indigo-100/80 p-3.5 rounded-2xl rounded-tl-sm text-slate-700 shadow-2xs max-w-[85%] space-y-1.5 leading-relaxed">
+        <p class="font-bold text-indigo-950">Miau! Conversa renovada! 🐾</p>
+        <p>Pronta para novas análises das finanças de Victor & Rafaela. Escolha uma das sugestões acima ou mande sua pergunta!</p>
+      </div>
+    </div>
+  `;
+  showToast('Conversa com Mia reiniciada.', 'info');
+}
+
+/**
+ * Coleta os dados financeiros em tempo real do mês selecionado
+ */
+function getLiveFinancialContext() {
+  if (!dbState) {
+    return {
+      monthLabel: currentMonth,
+      receitaLiquidaReal: 0,
+      contasFixasVariaveis: 0,
+      cartoesAtivosMes: 0,
+      saldoLivre: 0,
+      totalCofre: 0,
+      gastosGatos: 0,
+      topCategorias: [],
+      cartoesAtivosNomes: [],
+      cartoesPausadosNomes: [],
+      totalLancamentos: 0
+    };
+  }
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  const monthLabel = monthObj ? monthObj.label : currentMonth;
+  const monthTxs = dbState.transactions.filter((tx) => tx.mes === currentMonth);
+
+  // Cartões
+  const activeCards = dbState.cards.filter((c) => c.status === 'ativo');
+  const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
+  const activeCardIds = new Set(activeCards.map((c) => c.id));
+
+  // KPIs
+  const receitaLiquidaReal = monthTxs
+    .filter((tx) => tx.tipo === 'receita')
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const contasFixasVariaveis = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const cartoesAtivosMes = monthTxs
+    .filter((tx) => tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento))
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  const saldoLivre = receitaLiquidaReal - contasFixasVariaveis - cartoesAtivosMes;
+
+  const totalCofre = pausedCards.reduce(
+    (acc, c) => acc + (parseFloat(c.saldoReferencia) || 0),
+    0
+  );
+
+  // Gastos com Gatos
+  const gastosGatos = monthTxs
+    .filter(
+      (tx) =>
+        tx.tipo === 'despesa' &&
+        (tx.categoria.includes('Pets') ||
+          tx.categoria.includes('Gatos') ||
+          tx.responsavel === 'Gatos')
+    )
+    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+  // Top categorias
+  const catTotals = {};
+  monthTxs
+    .filter((tx) => tx.tipo === 'despesa')
+    .forEach((tx) => {
+      catTotals[tx.categoria] = (catTotals[tx.categoria] || 0) + (parseFloat(tx.valor) || 0);
+    });
+
+  const topCategorias = Object.entries(catTotals)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([cat, val]) => `${cat} (${formatBRL(val)})`);
+
+  return {
+    monthLabel,
+    receitaLiquidaReal,
+    contasFixasVariaveis,
+    cartoesAtivosMes,
+    saldoLivre,
+    totalCofre,
+    gastosGatos,
+    topCategorias,
+    cartoesAtivosNomes: activeCards.map((c) => `${c.nome} (${c.titular})`),
+    cartoesPausadosNomes: pausedCards.map(
+      (c) => `${c.nome}: ${formatBRL(c.saldoReferencia)}`
+    ),
+    totalLancamentos: monthTxs.length
+  };
+}
+
+/**
+ * Atualiza o indicador do cabeçalho do chat com o saldo livre atual
+ */
+function refreshAIChatContext() {
+  const ctx = getLiveFinancialContext();
+  const monthEl = document.getElementById('ai-context-month');
+  const summaryEl = document.getElementById('ai-context-summary');
+
+  if (monthEl) monthEl.textContent = ctx.monthLabel;
+  if (summaryEl) {
+    const saldoTxt = formatBRL(ctx.saldoLivre);
+    const cofreTxt = formatBRL(ctx.totalCofre);
+    summaryEl.textContent = `Saldo Livre: ${saldoTxt} • Cofre: ${cofreTxt}`;
+  }
+}
+
+/**
+ * Envia uma sugestão rápida pré-fabricada
+ */
+function handleQuickPrompt(text) {
+  toggleAIChatModal(true);
+  const input = document.getElementById('ai-chat-input');
+  if (input) input.value = text;
+  sendAIChatMessage(text);
+}
+
+/**
+ * Manipula a submissão do formulário de chat
+ */
+function handleAIChatSubmit(e) {
+  e.preventDefault();
+  const input = document.getElementById('ai-chat-input');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+  sendAIChatMessage(text);
+}
+
+/**
+ * Ações interativas disparadas diretamente de dentro do chat da Mia
+ */
+window.executeMiaAction = function(action, data) {
+  try {
+    if (action === 'openModal') {
+      openTransactionModal();
+    } else if (action === 'openExtrato') {
+      switchTab('transactions');
+      const sec = document.getElementById('tab-transactions');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth' });
+    } else if (action === 'openCards') {
+      switchTab('cards');
+      const sec = document.getElementById('tab-cards');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth' });
+    } else if (action === 'openSettings') {
+      switchTab('settings');
+    } else if (action === 'prefillModal') {
+      if (data) {
+        const decoded = JSON.parse(decodeURIComponent(data));
+        openTransactionModal(decoded.tipo || null, null, decoded);
+      } else {
+        openTransactionModal();
+      }
+    }
+  } catch (err) {
+    console.warn('[Mia Action] Erro ao executar ação:', err);
+    openTransactionModal();
+  }
+};
+
+/**
+ * Interpretador de comandos em linguagem natural para lançamentos rápidos
+ */
+function parseTransactionCommand(text) {
+  if (!text) return null;
+  const t = text.trim().toLowerCase();
+
+  // Precisa conter uma intenção explícita de lançamento ou registro financeiro
+  const hasIntent = /\b(lançar|lancar|adicionar|cadastrar|registrar|novo lançamento|novo lancamento|nova despesa|nova receita|gastei|comprei|paguei)\b/i.test(t);
+  if (!hasIntent) return null;
+
+  // Extrai valor numérico (ex: R$ 50,00, 50, 120.50, R$50)
+  const valMatch = t.match(/(?:r\$\s*|de\s+)?(\d+(?:[.,]\d{1,2})?)/i);
+  if (!valMatch) return null;
+
+  const rawVal = valMatch[1].replace(',', '.');
+  const valor = parseFloat(rawVal);
+  if (isNaN(valor) || valor <= 0) return null;
+
+  // Detecta tipo
+  let tipo = 'despesa';
+  if (/\b(receita|salário|salario|renda|ganho|recebi|pix recebido)\b/i.test(t)) {
+    tipo = 'receita';
+  } else if (/\b(terceiro|terceiros|empréstimo|emprestimo)\b/i.test(t)) {
+    tipo = 'terceiros';
+  }
+
+  // Detecta categoria
+  let categoria = 'Outros';
+  if (/\b(mercado|supermercado|compras|feira|atacado|açougue|acougue)\b/i.test(t)) {
+    categoria = 'Mercado';
+  } else if (/\b(ração|racao|pet|gato|gatos|areia|veterinário|veterinario|vet|whiskas|golden|premier)\b/i.test(t)) {
+    categoria = 'Pets / Gatos';
+  } else if (/\b(delivery|ifood|lanche|pizza|hambúrguer|hamburguer|restaurante|comida|mcdonalds|burger)\b/i.test(t)) {
+    categoria = 'Delivery';
+  } else if (/\b(lazer|cinema|show|jogo|game|steam|spotify|netflix|passeio|viagem)\b/i.test(t)) {
+    categoria = 'Lazer';
+  } else if (/\b(aluguel|condomínio|condominio|casa|moradia)\b/i.test(t)) {
+    categoria = 'Moradia';
+  } else if (/\b(luz|água|agua|energia|enel|sabesp|internet|claro|vivo|celular|gás|gas|mei)\b/i.test(t)) {
+    categoria = 'Contas de Consumo';
+  } else if (/\b(farmácia|farmacia|remédio|remedio|saúde|saude|médico|dentista)\b/i.test(t)) {
+    categoria = 'Saúde';
+  } else if (/\b(transporte|uber|99|gasolina|combustível|estacionamento|pedágio)\b/i.test(t)) {
+    categoria = 'Transporte';
+  } else if (tipo === 'receita') {
+    categoria = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
+  }
+
+  // Detecta responsável
+  let responsavel = 'Casa';
+  if (/\b(rafa|rafaela)\b/i.test(t)) {
+    responsavel = 'Rafaela';
+  } else if (/\b(victor|vitinho|vítor)\b/i.test(t)) {
+    responsavel = 'Victor';
+  } else if (/\b(gato|gatos|pets|bichanos)\b/i.test(t) || categoria === 'Pets / Gatos') {
+    responsavel = 'Gatos';
+  }
+
+  // Descrição amigável
+  const cleanedDesc = text
+    .replace(/(?:lançar|lancar|adicionar|cadastrar|registrar|novo lançamento|nova despesa|nova receita|gastei|comprei|paguei)\s*(?:uma\s+despesa|uma\s+receita|um\s+gasto)?/i, '')
+    .replace(/(?:de\s+)?(?:r\$\s*)?\d+(?:[.,]\d{1,2})?/i, '')
+    .replace(/\b(no|na|em|para|pro|pra|com)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let descricao = categoria;
+  if (cleanedDesc.length >= 3) {
+    descricao = cleanedDesc.charAt(0).toUpperCase() + cleanedDesc.slice(1);
+  }
+
+  return {
+    tipo,
+    valor,
+    descricao,
+    categoria,
+    responsavel,
+    formaPagamento: 'pix',
+    mes: currentMonth
+  };
+}
+
+/**
+ * Processamento principal da mensagem do usuário e chamada da IA
+ */
+async function sendAIChatMessage(userText) {
+  const input = document.getElementById('ai-chat-input');
+  const sendBtn = document.getElementById('ai-chat-send-btn');
+  const typingIndicator = document.getElementById('ai-chat-typing');
+
+  try {
+    if (input) input.value = '';
+    if (sendBtn) sendBtn.disabled = true;
+
+    // 1. Renderiza mensagem do usuário
+    appendChatMessageToUI('user', userText);
+    scrollAIChatToBottom();
+
+    // 2. Exibe indicador digitando
+    if (typingIndicator) typingIndicator.classList.remove('hidden');
+
+    // 3. Monta contexto financeiro em tempo real
+    const ctx = getLiveFinancialContext();
+
+    // 4. Verifica se é um comando direto de lançamento em linguagem natural
+    const parsedCmd = parseTransactionCommand(userText);
+    if (parsedCmd) {
+      await new Promise((res) => setTimeout(res, 500));
+      const payloadStr = encodeURIComponent(JSON.stringify(parsedCmd));
+      const tipoTxt = parsedCmd.tipo === 'despesa' ? 'Despesa' : (parsedCmd.tipo === 'receita' ? 'Receita' : 'Terceiros');
+      const cmdResponse = `
+**Miau! Entendido perfeitamente!** 🐾 Preparei este lançamento para você:
+
+* **Tipo:** ${tipoTxt}
+* **Valor:** **${formatBRL(parsedCmd.valor)}**
+* **Descrição:** ${escapeHTML(parsedCmd.descricao)}
+* **Categoria:** ${parsedCmd.categoria}
+* **Responsável:** ${parsedCmd.responsavel}
+* **Mês:** ${ctx.monthLabel}
+
+Clique no botão abaixo para abrir o formulário preenchido e salvar agora mesmo:
+
+[action:prefillModal:${payloadStr}|✅ Confirmar e Salvar Lançamento] [action:openModal|✏️ Abrir em Branco]
+      `.trim();
+
+      if (typingIndicator) typingIndicator.classList.add('hidden');
+      appendChatMessageToUI('model', cmdResponse);
+      return;
+    }
+
+    const apiKey = getGeminiApiKey();
+    let replyText = '';
+
+    if (apiKey) {
+      // Chamada real à API Google Gemini
+      replyText = await callGeminiAPI(apiKey, userText, ctx);
+    } else {
+      // Simulação offline inteligente baseada nos números reais do casal
+      await new Promise((res) => setTimeout(res, 600));
+      replyText = generateSmartOfflineAdvice(userText, ctx, false);
+    }
+
+    if (typingIndicator) typingIndicator.classList.add('hidden');
+    appendChatMessageToUI('model', replyText);
+  } catch (err) {
+    console.warn('[Gemini Assistant] Erro na requisição:', err);
+    if (typingIndicator) typingIndicator.classList.add('hidden');
+
+    // Fallback gracioso com dicas inteligentes locais mesmo se a API falhar
+    try {
+      const ctx = getLiveFinancialContext();
+      const fallbackText = generateSmartOfflineAdvice(userText, ctx, true);
+      appendChatMessageToUI('model', fallbackText);
+    } catch (fallbackErr) {
+      console.error('[Gemini Assistant] Erro no fallback:', fallbackErr);
+    }
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+    scrollAIChatToBottom();
+  }
+}
+
+/**
+ * Chamada REST oficial à API Google Gemini
+ */
+async function callGeminiAPI(apiKey, userText, ctx) {
+  const systemInstruction = `
+Você é Mia, a consultora financeira pessoal e carinhosa do casal Victor & Rafaela, e também protetora do bem-estar dos seus 5 gatinhos.
+Seu tom é empático, claro, inteligente, encorajador e direto ao ponto. Use termos amigáveis e analogias leves com felinos quando pertinente (sem exagerar).
+O casal está no "Modo Estabilização Financeira", o que significa:
+1. Os cartões pausados no "Cofre de Regularização Futura" (Nubank Cartão, Nubank Empréstimo, Inter Casa, etc.) estão CONGELADOS e não devem sufocar as contas do mês atual. Serão quitados em negociações futuras à vista com descontos agressivos.
+2. O foco principal do mês é manter o Saldo Livre positivo, viver com as contas essenciais e formar uma reserva de segurança.
+3. Os gastos dos 5 gatos (ração, areia, veterinário) são sagrados, mas devem ser otimizados (compras em atacado, sacos grandes).
+
+CAPACIDADES NO APLICATIVO:
+Você está integrada diretamente na interface do app "Finanças Casal & Gatos".
+Quando o usuário perguntar se você consegue alterar registros, adicionar despesas ou mexer nas contas:
+- Responda afirmativamente com entusiasmo: Sim!
+- Explique que você entende comandos naturais no chat como "Lançar despesa de R$ 50 no Mercado", que você pode abrir o modal de lançamento já preenchido, e que eles também podem navegar para o Extrato para editar ou excluir registros existentes.
+- Você pode e deve incluir botões de ação interativos quando o usuário quiser criar ou alterar registros, usando a sintaxe especial:
+  [action:openModal|➕ Novo Lançamento]
+  [action:openExtrato|📋 Ir para Extrato]
+  [action:openCards|💳 Ajustar Cartões]
+
+DADOS FINANCEIROS EM TEMPO REAL DE VICTOR & RAFAELA:
+- Mês de Referência: ${ctx.monthLabel}
+- Receita Líquida Real: ${formatBRL(ctx.receitaLiquidaReal)}
+- Contas Fixas + Variáveis (Moradia, Contas, etc): ${formatBRL(ctx.contasFixasVariaveis)}
+- Faturas Cartões Ativos: ${formatBRL(ctx.cartoesAtivosMes)} (${ctx.cartoesAtivosNomes.join(', ') || 'Nenhum ativo'})
+- Saldo Livre do Mês: ${formatBRL(ctx.saldoLivre)}
+- Cofre de Dívidas Congeladas: ${formatBRL(ctx.totalCofre)} (${ctx.cartoesPausadosNomes.join(' | ')})
+- Gastos com Pets / Gatos no Mês: ${formatBRL(ctx.gastosGatos)}
+- Top Categorias de Despesas: ${ctx.topCategorias.join(', ') || 'Sem despesas cadastradas'}
+
+DIRETRIZES DE RESPOSTA:
+- Responda em português do Brasil.
+- Use listas com bullet points e formatação em negrito para facilitar a leitura no smartphone.
+- Forneça respostas diretas à pergunta feita pelo usuário. Se perguntar sobre alterar registros, responda sobre alterar registros!
+- Seja sempre realista e acolhedora.
+`;
+
+  // Tenta modelos compatíveis
+  const candidateModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
+  let lastErr = null;
+
+  for (const model of candidateModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyPayload = {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `${systemInstruction}\n\nPergunta ou solicitação de Victor ou Rafaela: "${userText}"`
+              }
+            ]
+          }
+        ],
+        generationConfig: {
+          temperature: 0.7,
+          topP: 0.95,
+          maxOutputTokens: 1024
+        }
+      };
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload)
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData?.error?.message || `HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const generatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (generatedText) return generatedText;
+    } catch (e) {
+      lastErr = e;
+      console.warn(`[Gemini Assistant] Modelo ${model} indisponível, tentando próximo:`, e);
+    }
+  }
+
+  throw lastErr || new Error('Não foi possível obter resposta do Gemini.');
+}
+
+/**
+ * Consultora Offline Heurística Inteligente
+ * Provê respostas excelentes e fundamentadas nos dados exatos mesmo sem internet ou sem chave API configurada
+ */
+function generateSmartOfflineAdvice(userText, ctx, hadApiError = false) {
+  const query = userText.toLowerCase();
+  let content = '';
+
+  const saldoFmt = formatBRL(ctx.saldoLivre);
+  const receitaFmt = formatBRL(ctx.receitaLiquidaReal);
+  const fixasFmt = formatBRL(ctx.contasFixasVariaveis);
+  const cartoesFmt = formatBRL(ctx.cartoesAtivosMes);
+  const cofreFmt = formatBRL(ctx.totalCofre);
+  const gatosFmt = formatBRL(ctx.gastosGatos);
+
+  const asksAboutRecordAltering =
+    query.includes('alterar') ||
+    query.includes('mudar') ||
+    query.includes('editar') ||
+    query.includes('registro') ||
+    query.includes('registros') ||
+    query.includes('lançamento') ||
+    query.includes('lancamento') ||
+    query.includes('lançar') ||
+    query.includes('lancar') ||
+    query.includes('adicionar') ||
+    query.includes('cadastrar') ||
+    query.includes('excluir') ||
+    query.includes('apagar') ||
+    query.includes('consegue') ||
+    query.includes('como funciona') ||
+    query.includes('o que você faz') ||
+    query.includes('o que voce faz');
+
+  if (asksAboutRecordAltering) {
+    content = `
+**Sim, com certeza!** 🐾 Eu consigo te ajudar a criar, visualizar e gerenciar registros e finanças do casal!
+
+Veja as formas práticas de fazer isso comigo e pelo aplicativo:
+
+* **1. Comandos Diretos no Chat:** Você pode me pedir em linguagem natural! Por exemplo:
+  &bull; *"Mia, lançar despesa de R$ 50 no Mercado"*
+  &bull; *"Adicionar ração de R$ 120 para os Gatos"*
+  &bull; *"Registrar receita extra de R$ 300"*
+  Eu detecto os valores e preparo o formulário pronto com 1 clique!
+* **2. Formulário Rápido de Lançamento:** Você pode abrir o modal de novo lançamento a qualquer momento pelo botão abaixo.
+* **3. Extrato & Edição:** Na aba **Extrato**, você encontra todos os lançamentos do mês, podendo **editar valores, filtrar por responsável (Victor, Rafaela ou Gatos) e excluir** qualquer item.
+* **4. Faturas de Cartões:** Na aba **Cartões & Dívidas**, você pode alterar faturas manuais e parcelamentos mês a mês.
+
+Escolha uma ação rápida abaixo para começar:
+[action:openModal|➕ Novo Lançamento] [action:openExtrato|📋 Ir para Extrato] [action:openCards|💳 Ajustar Cartões]
+    `;
+  } else if (query.includes('cofre') || query.includes('dívida') || query.includes('divida') || query.includes('quitar') || query.includes('nubank')) {
+    content = `
+Aqui está o plano estratégico para o **Cofre de Regularização** (${cofreFmt}):
+
+* **Mantenha o Congelamento:** O segredo do Modo Estabilização é **não** usar o salário do mês para pagar parcelas atrasadas picadas. Isso só prolonga a bola de neve.
+* **Meta de Negociação com Desconto:** Bancos como Nubank e Inter oferecem até 70% a 90% de desconto à vista em campanhas como Desenrola Brasil ou feirões Serasa Limpa Nome após 180 a 360 dias.
+* **Fundo de Quitação:** Separem 20% do **Saldo Livre mensal** (cerca de ${formatBRL(Math.max(0, ctx.saldoLivre * 0.2))}/mês) numa caixinha separada de rendimento 100% CDI.
+* Quando essa caixinha atingir cerca de R$ 4.000 a R$ 6.000, vocês terão poder de fogo para ligar e quitar R$ 20.000+ de dívidas à vista!
+    `;
+  } else if (query.includes('gato') || query.includes('pet') || query.includes('ração') || query.includes('racao') || query.includes('areia')) {
+    content = `
+Com 5 gatinhos fofos na casa, o cuidado com eles é prioridade, mas dá para economizar muito com inteligência:
+
+* **Ração em Grande Volume:** Comprar sacos de 10,1kg a 15kg (em vez de pacotinhos de 1kg a 3kg) reduz o custo por quilo em até **35%**. Em lojas como Petlove com plano de assinatura (com 10% a 15% OFF) vocês poupam dezenas de reais todo mês.
+* **Areia Sanitária:** Areias biodegradáveis ou argila de boa granulação compradas em fardos de 20kg rendem muito mais e mantêm as caixas limpas por mais tempo sem desperdício.
+* **Gasto atual de ${gatosFmt} no mês:** Está super controlado! Criem uma caixinha de "Saúde dos Bichanos" guardando R$ 50/mês para consultas e vacinas anuais sem sustos.
+    `;
+  } else if (query.includes('saldo livre') || query.includes('guardar') || query.includes('investir') || query.includes('onde alocar')) {
+    content = `
+Com o **Saldo Livre de ${saldoFmt}** em ${ctx.monthLabel}, aqui está a distribuição ideal recomendada para Victor & Rafaela:
+
+* **50% (${formatBRL(ctx.saldoLivre * 0.5)}) para Reserva de Emergência:** Manter em CDB com liquidez diária ou Tesouro Selic até atingir 3 meses de contas básicas (${formatBRL((ctx.contasFixasVariaveis + ctx.cartoesAtivosMes) * 3)}).
+* **30% (${formatBRL(ctx.saldoLivre * 0.3)}) para o Fundo de Quitação do Cofre:** Acumular caixa para negociar as dívidas congeladas com desconto gigante.
+* **20% (${formatBRL(ctx.saldoLivre * 0.2)}) para Lazer & Recompensa do Casal:** Manter o equilíbrio emocional e a cumplicidade é essencial para o sucesso a longo prazo!
+    `;
+  } else if (query.includes('diagnóstico') || query.includes('diagnostico') || query.includes('resumo') || query.includes('contas')) {
+    const statusSaude = ctx.saldoLivre > 0 ? 'Positiva e no caminho certo! ✅' : 'Exige atenção para não fechar no vermelho! ⚠️';
+    content = `
+**Diagnóstico Financeiro de ${ctx.monthLabel}:**
+
+* **Saúde Geral:** ${statusSaude}
+* **Receita Líquida Real:** ${receitaFmt}
+* **Contas Fixas & Variáveis:** ${fixasFmt} (${((ctx.contasFixasVariaveis / (ctx.receitaLiquidaReal || 1)) * 100).toFixed(0)}% da renda)
+* **Cartões Ativos:** ${cartoesFmt} (${((ctx.cartoesAtivosMes / (ctx.receitaLiquidaReal || 1)) * 100).toFixed(0)}% da renda)
+* **Saldo Livre:** **${saldoFmt}**
+* **Cofre Isolado:** ${cofreFmt} (parabéns por mantê-lo congelado sem contaminar o mês operacional!)
+
+**Dica de ouro:** As maiores despesas do mês estão em: ${ctx.topCategorias.join(', ') || 'distribuição equilibrada'}. Fiquem atentos a compras por impulso nos cartões ativos para manter o saldo livre sempre acima de R$ 1.500.
+    `;
+  } else {
+    content = `
+Entendido! Analisando o orçamento de **${ctx.monthLabel}**:
+
+* Vocês têm **${receitaFmt}** de receita real e despesas operacionais de **${formatBRL(ctx.contasFixasVariaveis + ctx.cartoesAtivosMes)}**.
+* O **Saldo Livre atual é de ${saldoFmt}**, o que dá uma margem segura para o casal.
+* **Lembrete do Modo Estabilização:** Os cartões ativos (Mercado Pago, Pan/BMG, Santander) devem ser pagos integralmente todo mês. Evitem ao máximo parcelar faturas de cartões ativos.
+* Se precisarem de uma simulação específica para uma compra, corte de custo ou negociação de dívida, é só me perguntar!
+    `;
+  }
+
+  let footer = '';
+  if (hadApiError) {
+    footer = `\n\n*(Nota: Ocorreu uma oscilação na conexão com a API Gemini, então gerei esta análise com a inteligência heurística local dos seus dados).*`;
+  } else if (!getGeminiApiKey()) {
+    footer = `\n\n💡 *Dica da Mia: Para respostas ainda mais profundas e personalizadas com o Google Gemini, adicione sua chave gratuita clicando na chavinha 🔑 acima!*`;
+  }
+
+  return content.trim() + footer;
+}
+
+/**
+ * Adiciona uma mensagem visualmente na janela do chat
+ */
+function appendChatMessageToUI(role, rawText) {
+  const container = document.getElementById('ai-chat-messages');
+  if (!container) return;
+
+  const isUser = role === 'user';
+  const wrapper = document.createElement('div');
+  wrapper.className = `flex gap-2.5 items-start ${isUser ? 'flex-row-reverse' : ''}`;
+
+  const avatar = document.createElement('div');
+  if (isUser) {
+    avatar.className = 'w-7 h-7 rounded-full bg-slate-800 text-white flex items-center justify-center shrink-0 mt-0.5 text-[11px] font-bold';
+    let userInit = 'V';
+    try {
+      if (typeof currentUser !== 'undefined' && currentUser) {
+        userInit = currentUser[0].toUpperCase();
+      }
+    } catch (e) {
+      userInit = 'V';
+    }
+    avatar.textContent = userInit;
+  } else {
+    avatar.className = 'w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm text-[11px]';
+    avatar.innerHTML = '<i class="fa-solid fa-cat"></i>';
+  }
+
+  const bubble = document.createElement('div');
+  if (isUser) {
+    bubble.className = 'bg-indigo-600 text-white p-3 rounded-2xl rounded-tr-sm shadow-xs max-w-[85%] text-xs leading-relaxed whitespace-pre-wrap';
+    bubble.textContent = rawText;
+  } else {
+    bubble.className = 'bg-white border border-indigo-100/90 p-3.5 rounded-2xl rounded-tl-sm text-slate-700 shadow-2xs max-w-[88%] text-xs leading-relaxed space-y-2';
+    bubble.innerHTML = formatMarkdownToHTML(rawText);
+  }
+
+  wrapper.appendChild(avatar);
+  wrapper.appendChild(bubble);
+  container.appendChild(wrapper);
+}
+
+/**
+ * Converte Markdown simples para HTML seguro, com suporte a botões de ação interativos
+ */
+function formatMarkdownToHTML(text) {
+  if (!text) return '';
+
+  const actionPlaceholders = [];
+  // Formato: [action:openModal|➕ Novo Lançamento] ou [action:prefillModal:DATA|✅ Confirmar]
+  let safeRaw = text.replace(/\[action:([a-zA-Z0-9_-]+)(?::([^\|\]]+))?\|([^\]]+)\]/g, (match, act, data, label) => {
+    const key = `___MIA_ACTION_PLACEHOLDER_${actionPlaceholders.length}___`;
+    const safeData = data ? encodeURIComponent(decodeURIComponent(data)) : '';
+    const safeLabel = escapeHTML(label.trim());
+    const btnHtml = `<button type="button" onclick="executeMiaAction('${act}', '${safeData}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 my-1 mr-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 active:scale-95 border border-indigo-200/90 rounded-lg text-xs font-semibold shadow-2xs transition cursor-pointer select-none"><i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-indigo-500"></i> ${safeLabel}</button>`;
+    actionPlaceholders.push({ key, btnHtml });
+    return key;
+  });
+
+  let html = escapeHTML(safeRaw);
+
+  // **negrito**
+  html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+  // *itálico*
+  html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+
+  // Listas com bullet points (* ou - ou &bull;)
+  const lines = html.split('\n');
+  let inList = false;
+  let formattedLines = [];
+
+  for (let line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('&bull; ') || trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
+      if (!inList) {
+        formattedLines.push('<ul class="list-disc list-inside space-y-1 my-1.5 text-slate-700">');
+        inList = true;
+      }
+      const itemContent = trimmed.replace(/^(&bull;|\*|-)\s+/, '');
+      formattedLines.push(`<li>${itemContent}</li>`);
+    } else {
+      if (inList) {
+        formattedLines.push('</ul>');
+        inList = false;
+      }
+      if (trimmed.length > 0) {
+        formattedLines.push(`<p>${trimmed}</p>`);
+      }
+    }
+  }
+
+  if (inList) {
+    formattedLines.push('</ul>');
+  }
+
+  let finalHtml = formattedLines.join('');
+
+  // Restaura os botões de ação interativos
+  actionPlaceholders.forEach(({ key, btnHtml }) => {
+    finalHtml = finalHtml.replaceAll(key, btnHtml);
+  });
+
+  return finalHtml;
+}
+
+/**
+ * Garante que o scroll vá até o fim da conversa
+ */
+function scrollAIChatToBottom() {
+  const container = document.getElementById('ai-chat-messages');
+  if (container) {
+    container.scrollTop = container.scrollHeight;
+  }
+}
+
