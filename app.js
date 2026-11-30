@@ -7044,8 +7044,12 @@ function renderCardsTab() {
               <div class="flex justify-between items-end">
                 <div>
                   <p class="text-[10px] opacity-75 uppercase font-medium">Fatura (${currentMonth})</p>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <p class="text-base font-bold font-display">${formatBRL(invoiceTotal)}</p>
+                    <button type="button" onclick="openCardPurchaseModal('${c.id}')" class="px-2 py-0.5 rounded-lg bg-indigo-500/80 hover:bg-indigo-500 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1 shadow-sm" title="Adicionar compra parcelada neste cartão">
+                      <i class="fa-solid fa-cart-plus text-[9px]"></i>
+                      <span>+ Compra</span>
+                    </button>
                     <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1" title="Alterar fatura manualmente">
                       <i class="fa-solid fa-pen-to-square text-[9px]"></i>
                       <span>Ajustar</span>
@@ -7234,6 +7238,286 @@ function renderProjectionTable(allCards) {
 
   tbody.innerHTML = bodyHtml;
 }
+
+
+// ============================================================
+// 8.1 GESTÃO DE COMPRAS PARCELADAS NOS CARTÕES DE CRÉDITO
+// ============================================================
+
+/**
+ * Retorna ou registra dinamicamente um mês no MONTHS_LIST caso avance além de 2027
+ */
+function getMonthById(monthId) {
+  let m = MONTHS_LIST.find((item) => item.id === monthId);
+  if (!m && monthId && monthId.includes('-')) {
+    const parts = monthId.split('-');
+    const year = parseInt(parts[0], 10);
+    const monthNum = parseInt(parts[1], 10);
+    const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+    const monthShorts = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    if (!isNaN(year) && !isNaN(monthNum) && monthNum >= 1 && monthNum <= 12) {
+      m = {
+        id: monthId,
+        label: `${monthNames[monthNum - 1]} / ${year}`,
+        short: `${monthShorts[monthNum - 1]}/${String(year).slice(2)}`
+      };
+      MONTHS_LIST.push(m);
+    }
+  }
+  return m;
+}
+
+/**
+ * Calcula o ID do mês futuro a partir de um mês base e um deslocamento numérico
+ */
+function getNextMonthString(currentMonthStr, offset = 0) {
+  if (!currentMonthStr || !currentMonthStr.includes('-')) return currentMonth;
+  const parts = currentMonthStr.split('-');
+  let year = parseInt(parts[0], 10);
+  let month = parseInt(parts[1], 10) + offset;
+  while (month > 12) {
+    month -= 12;
+    year += 1;
+  }
+  while (month < 1) {
+    month += 12;
+    year -= 1;
+  }
+  const formattedMonth = month < 10 ? `0${month}` : `${month}`;
+  const targetId = `${year}-${formattedMonth}`;
+  getMonthById(targetId);
+  return targetId;
+}
+
+/**
+ * Abre o modal para adicionar nova compra com parcelamento nos cartões
+ */
+window.openCardPurchaseModal = function(preferredCardId = null) {
+  const modal = document.getElementById('modal-card-purchase');
+  if (!modal) return;
+
+  const cardSelect = document.getElementById('card-purchase-card');
+  const monthSelect = document.getElementById('card-purchase-start-month');
+  const dateInput = document.getElementById('card-purchase-date');
+  const descInput = document.getElementById('card-purchase-desc');
+  const totalInput = document.getElementById('card-purchase-total');
+  const installmentsSelect = document.getElementById('card-purchase-installments');
+  const installmentValInput = document.getElementById('card-purchase-installment-val');
+  const catSelect = document.getElementById('card-purchase-cat');
+  const respSelect = document.getElementById('card-purchase-resp');
+
+  // Limpa formulário
+  if (descInput) descInput.value = '';
+  if (totalInput) totalInput.value = '';
+  if (installmentValInput) installmentValInput.value = '';
+  if (installmentsSelect) installmentsSelect.value = '1';
+  if (catSelect) catSelect.value = 'Outros';
+  if (respSelect) respSelect.value = 'Casa';
+  if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+
+  // Popula seletor de cartões
+  if (cardSelect && dbState && Array.isArray(dbState.cards)) {
+    let cardOptions = '';
+    const activeCards = dbState.cards.filter((c) => c.status === 'ativo');
+    const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
+
+    if (activeCards.length > 0) {
+      cardOptions += `<optgroup label="Cartões Ativos (Fluxo Mensal)">`;
+      activeCards.forEach((c) => {
+        cardOptions += `<option value="${c.id}">💳 ${c.nome} (${c.titular})</option>`;
+      });
+      cardOptions += `</optgroup>`;
+    }
+
+    if (pausedCards.length > 0) {
+      cardOptions += `<optgroup label="Cartões no Cofre (Pausados)">`;
+      pausedCards.forEach((c) => {
+        cardOptions += `<option value="${c.id}">🔒 ${c.nome} (${c.titular})</option>`;
+      });
+      cardOptions += `</optgroup>`;
+    }
+
+    cardSelect.innerHTML = cardOptions;
+    if (preferredCardId) {
+      cardSelect.value = preferredCardId;
+    } else if (activeCards.length > 0) {
+      cardSelect.value = activeCards[0].id;
+    }
+  }
+
+  // Popula seletor de meses de início
+  if (monthSelect) {
+    let monthOptions = '';
+    const currIdx = MONTHS_LIST.findIndex((m) => m.id === currentMonth);
+    const startIdx = currIdx >= 0 ? currIdx : 0;
+    
+    // Meses a partir do atual até o fim da lista e adiante
+    MONTHS_LIST.slice(startIdx).forEach((m) => {
+      monthOptions += `<option value="${m.id}">${m.label}</option>`;
+    });
+    monthSelect.innerHTML = monthOptions;
+    monthSelect.value = currentMonth;
+  }
+
+  updateCardPurchasePreview();
+  modal.classList.remove('hidden');
+};
+
+/**
+ * Fecha o modal de compra no cartão
+ */
+window.closeCardPurchaseModal = function() {
+  const modal = document.getElementById('modal-card-purchase');
+  if (modal) modal.classList.add('hidden');
+};
+
+/**
+ * Ouvinte para quando o valor total é alterado
+ */
+window.onCardPurchaseTotalChange = function() {
+  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
+  const partInput = document.getElementById('card-purchase-installment-val');
+
+  if (partInput && !isNaN(totalVal) && totalVal > 0 && qty > 0) {
+    partInput.value = (totalVal / qty).toFixed(2);
+  }
+  updateCardPurchasePreview();
+};
+
+/**
+ * Ouvinte para quando a quantidade de parcelas é alterada
+ */
+window.onCardPurchaseInstallmentsChange = function() {
+  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
+  const partInput = document.getElementById('card-purchase-installment-val');
+  const totalInput = document.getElementById('card-purchase-total');
+
+  if (!isNaN(totalVal) && totalVal > 0 && qty > 0) {
+    if (partInput) partInput.value = (totalVal / qty).toFixed(2);
+  } else if (partInput && partInput.value) {
+    const partVal = parseFloat(partInput.value);
+    if (!isNaN(partVal) && partVal > 0 && totalInput) {
+      totalInput.value = (partVal * qty).toFixed(2);
+    }
+  }
+  updateCardPurchasePreview();
+};
+
+/**
+ * Ouvinte para quando o valor da parcela é digitado manualmente
+ */
+window.onCardPurchaseInstallmentValChange = function() {
+  const partVal = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
+  const totalInput = document.getElementById('card-purchase-total');
+
+  if (totalInput && !isNaN(partVal) && partVal > 0 && qty > 0) {
+    totalInput.value = (partVal * qty).toFixed(2);
+  }
+  updateCardPurchasePreview();
+};
+
+/**
+ * Atualiza o texto de pré-visualização da compra parcelada
+ */
+window.updateCardPurchasePreview = function() {
+  const previewEl = document.getElementById('card-purchase-preview-text');
+  if (!previewEl) return;
+
+  const cardId = document.getElementById('card-purchase-card')?.value;
+  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
+  const partVal = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const startMonth = document.getElementById('card-purchase-start-month')?.value || currentMonth;
+
+  const card = (dbState?.cards || []).find((c) => c.id === cardId);
+  const cardName = card ? card.nome : 'Cartão';
+
+  if (isNaN(totalVal) || totalVal <= 0) {
+    previewEl.innerHTML = 'Informe o valor total ou o valor parcelado para visualizar a projeção.';
+    return;
+  }
+
+  const startMonthObj = getMonthById(startMonth);
+  const startMonthLabel = startMonthObj ? startMonthObj.short : startMonth;
+
+  if (qty <= 1) {
+    previewEl.innerHTML = `Será lançada <strong>1x de ${formatBRL(totalVal)}</strong> no mês de <strong>${startMonthLabel}</strong> na fatura do <strong>${cardName}</strong>.`;
+  } else {
+    const endMonth = getNextMonthString(startMonth, qty - 1);
+    const endMonthObj = getMonthById(endMonth);
+    const endMonthLabel = endMonthObj ? endMonthObj.short : endMonth;
+
+    previewEl.innerHTML = `Serão adicionadas <strong>${qty} parcelas</strong> de <strong>${formatBRL(partVal)}</strong> (Total: ${formatBRL(totalVal)}) cobradas de <strong>${startMonthLabel}</strong> até <strong>${endMonthLabel}</strong> na fatura do <strong>${cardName}</strong>.`;
+  }
+};
+
+/**
+ * Salva a compra parcelada e adiciona cada parcela aos meses correspondentes
+ */
+window.handleSaveCardPurchase = function(e) {
+  e.preventDefault();
+
+  const cardId = document.getElementById('card-purchase-card')?.value;
+  const descricao = document.getElementById('card-purchase-desc')?.value.trim();
+  const valorTotal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const parcelas = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
+  const valorParcela = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const startMonth = document.getElementById('card-purchase-start-month')?.value || currentMonth;
+  const dataCompra = document.getElementById('card-purchase-date')?.value || new Date().toISOString().split('T')[0];
+  const categoria = document.getElementById('card-purchase-cat')?.value || 'Outros';
+  const responsavel = document.getElementById('card-purchase-resp')?.value || 'Casa';
+
+  if (!cardId) {
+    showToast('Selecione o cartão de crédito!', 'warning');
+    return;
+  }
+  if (!descricao) {
+    showToast('Informe a descrição da compra!', 'warning');
+    return;
+  }
+  if (isNaN(valorTotal) || valorTotal <= 0) {
+    showToast('Informe um valor total válido!', 'warning');
+    return;
+  }
+  if (isNaN(valorParcela) || valorParcela <= 0) {
+    showToast('Informe um valor de parcela válido!', 'warning');
+    return;
+  }
+
+  const card = (dbState?.cards || []).find((c) => c.id === cardId);
+  const cardName = card ? card.nome : 'Cartão';
+  const purchaseGroupId = 'compra_card_' + Date.now();
+
+  // Adiciona cada parcela aos meses correspondentes a partir do mês inicial
+  for (let i = 0; i < parcelas; i++) {
+    const targetMonth = getNextMonthString(startMonth, i);
+    const pTx = {
+      id: `tx_card_${Date.now()}_${i + 1}`,
+      tipo: 'despesa',
+      status: 'pendente', // Todas as contas iniciam pendentes para previsão orçamentária
+      valor: valorParcela,
+      mes: targetMonth,
+      data: dataCompra,
+      descricao: parcelas > 1 ? `${descricao} (${i + 1}/${parcelas})` : descricao,
+      categoria: categoria,
+      responsavel: responsavel,
+      formaPagamento: cardId,
+      lancadoPor: currentUser,
+      parcelasTotal: parcelas,
+      parcelaAtual: i + 1,
+      parcelaId: purchaseGroupId
+    };
+    dbState.transactions.push(pTx);
+  }
+
+  saveDatabase(currentUser);
+  closeCardPurchaseModal();
+
+  showToast(`Compra "${descricao}" em ${parcelas}x de ${formatBRL(valorParcela)} adicionada ao ${cardName} nos próximos meses! 💳`, 'success');
+};
 
 
 // ============================================================
