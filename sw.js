@@ -1,21 +1,27 @@
-const CACHE_NAME = 'financas-casal-v12';
+const CACHE_NAME = 'financas-casal-v13';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js',
-  './styles.css',
+  './app.js?v=13',
+  './styles.css?v=13',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
 
-// Install Event
+// Install Event: busca sempre versão nova da rede (sem reutilizar cache HTTP antigo)
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('[ServiceWorker] Pré-carregando arquivos estáticos');
-      return cache.addAll(ASSETS_TO_CACHE);
+      console.log('[ServiceWorker] Pré-carregando arquivos estáticos v13');
+      return Promise.all(
+        ASSETS_TO_CACHE.map((url) =>
+          fetch(new Request(url, { cache: 'reload' }))
+            .then((res) => (res && res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      );
     }).then(() => self.skipWaiting())
   );
 });
@@ -36,7 +42,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Event: Network-first for dynamic requests, Cache-first fallback
+// Fetch Event: Network-first com revalidação para HTML/JS/CSS, fallback offline para cache
 self.addEventListener('fetch', (event) => {
   // Let Firebase and Google Gemini API requests bypass SW cache
   const url = event.request.url;
@@ -49,20 +55,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const isSameOrigin = url.startsWith(self.location.origin);
+  const fetchRequest = isSameOrigin && event.request.method === 'GET'
+    ? new Request(event.request, { cache: 'no-cache' })
+    : event.request;
+
   event.respondWith(
-    fetch(event.request)
+    fetch(fetchRequest)
       .then((networkResponse) => {
-        // Cache external static resources (like CDN scripts or fonts) if successful
-        if (
-          networkResponse &&
-          networkResponse.status === 200 &&
-          event.request.method === 'GET' &&
-          (url.includes('cdn') || url.includes('fonts.googleapis') || url.includes('cdnjs') || url.includes('fontawesome'))
-        ) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+        if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
+          if (
+            isSameOrigin ||
+            url.includes('cdn') ||
+            url.includes('fonts.googleapis') ||
+            url.includes('cdnjs') ||
+            url.includes('fontawesome')
+          ) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
         }
         return networkResponse;
       })

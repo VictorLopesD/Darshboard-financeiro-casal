@@ -9889,9 +9889,19 @@ async function testFirebaseConnection() {
 
 function registerPWA() {
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js')
-        .then((reg) => console.log('[PWA] Service Worker registrado:', reg.scope))
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          console.log('[PWA] Service Worker registrado:', reg.scope);
+          reg.update().catch(() => {});
+        })
         .catch((err) => console.warn('[PWA] Falha ao registrar Service Worker:', err));
     });
   }
