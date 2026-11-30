@@ -5048,7 +5048,20 @@ const DEFAULT_DATABASE = {
 };
 
 // Contas e Pagamentos Recorrentes Padrão do Casal
+const EMERGENCY_CATEGORY = 'Reserva de Emergência';
+const EMERGENCY_DEFAULT_SUGGESTED = 100.00;
+
 const DEFAULT_RECURRING_BILLS = [
+  {
+    id: 'rec_reserva_emergencia',
+    descricao: 'Reserva de Emergência',
+    diaVencimento: 5,
+    valor: EMERGENCY_DEFAULT_SUGGESTED,
+    categoria: EMERGENCY_CATEGORY,
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
   {
     id: 'rec_aluguel',
     descricao: 'Aluguel do Apartamento',
@@ -5426,6 +5439,679 @@ function getMonthFinancialTotals(monthId) {
 }
 
 /**
+ * Retorna a configuração do sistema de Saldo Livre Acumulativo
+ * Por padrão inicia ativo a partir do mês operacional atual ("começar por esse mês")
+ */
+function getCumulativeConfig() {
+  if (!dbState) {
+    return { enabled: true, startMonth: currentMonth };
+  }
+  if (!dbState.cumulativeConfig || typeof dbState.cumulativeConfig !== 'object') {
+    dbState.cumulativeConfig = {
+      enabled: true,
+      startMonth: getOperationalMonth()
+    };
+  }
+  if (!dbState.cumulativeConfig.startMonth) {
+    dbState.cumulativeConfig.startMonth = getOperationalMonth();
+  }
+  return dbState.cumulativeConfig;
+}
+
+/**
+ * Calcula o estado financeiro com Saldo Livre Acumulativo mês a mês até targetMonthId.
+ * Regras:
+ * - Começa a acumular a partir de cumulativeConfig.startMonth.
+ * - Sobras (Saldo Livre positivo) acumulam para os meses seguintes.
+ * - Se em um mês os gastos totais forem MAIORES que a receita própria, o valor necessário
+ *   do Saldo Livre Acumulado entra automaticamente na receita para pagar as contas do mês.
+ */
+function getCumulativeFinancialState(targetMonthId, extraDeltaByMonth = null, forceEnabled = null) {
+  const cfg = getCumulativeConfig();
+  const isEnabled = forceEnabled !== null ? !!forceEnabled : !!cfg.enabled;
+  const startMonth = cfg.startMonth || getOperationalMonth();
+
+  const computeMonthCore = (mId) => {
+    const t = getMonthFinancialTotals(mId);
+    const d = (extraDeltaByMonth && extraDeltaByMonth[mId]) || null;
+    const receitaPropria = d && d.receitaOverride !== undefined ? d.receitaOverride : t.receitaLiquidaReal;
+    const contasFixas = (d && d.contasFixasOverride !== undefined ? d.contasFixasOverride : t.contasFixasVariaveis) + (d ? (d.simDebit || 0) : 0);
+    const cartoesAtivos = (d && d.cartoesOverride !== undefined ? d.cartoesOverride : t.cartoesAtivosMes) + (d ? (d.simCredit || 0) : 0);
+    const despesasTotal = Math.round((contasFixas + cartoesAtivos) * 100) / 100;
+    const saldoProprio = Math.round((receitaPropria - despesasTotal) * 100) / 100;
+    return { t, receitaPropria, contasFixas, cartoesAtivos, despesasTotal, saldoProprio };
+  };
+
+  if (!isEnabled || !startMonth || targetMonthId < startMonth) {
+    const core = computeMonthCore(targetMonthId);
+    return {
+      ...core.t,
+      enabled: isEnabled,
+      startMonth,
+      isBeforeStart: !!(isEnabled && startMonth && targetMonthId < startMonth),
+      receitaPropria: core.receitaPropria,
+      contasFixasVariaveis: core.contasFixas,
+      cartoesAtivosMes: core.cartoesAtivos,
+      despesasTotal: core.despesasTotal,
+      saldoProprio: core.saldoProprio,
+      saldoAcumuladoAnterior: 0,
+      usadoDaReserva: 0,
+      receitaEfetiva: core.receitaPropria,
+      saldoMesFinal: core.saldoProprio,
+      saldoAcumuladoFinal: 0
+    };
+  }
+
+  let carry = 0;
+  let mCursor = startMonth;
+  let safetyCounter = 0;
+
+  while (mCursor <= targetMonthId && safetyCounter < 120) {
+    safetyCounter++;
+    const core = computeMonthCore(mCursor);
+    const carryIn = Math.round(carry * 100) / 100;
+
+    let usadoDaReserva = 0;
+    let saldoAcumuladoFinal = carryIn;
+
+    if (core.despesasTotal > core.receitaPropria) {
+      const deficit = Math.round((core.despesasTotal - core.receitaPropria) * 100) / 100;
+      usadoDaReserva = Math.round(Math.min(carryIn, deficit) * 100) / 100;
+      saldoAcumuladoFinal = Math.round(Math.max(0, carryIn - usadoDaReserva) * 100) / 100;
+    } else {
+      saldoAcumuladoFinal = Math.round((carryIn + core.saldoProprio) * 100) / 100;
+    }
+
+    const receitaEfetiva = Math.round((core.receitaPropria + usadoDaReserva) * 100) / 100;
+    const saldoMesFinal = Math.round((receitaEfetiva - core.despesasTotal) * 100) / 100;
+
+    if (mCursor === targetMonthId) {
+      return {
+        ...core.t,
+        enabled: true,
+        startMonth,
+        isBeforeStart: false,
+        receitaPropria: core.receitaPropria,
+        contasFixasVariaveis: core.contasFixas,
+        cartoesAtivosMes: core.cartoesAtivos,
+        despesasTotal: core.despesasTotal,
+        saldoProprio: core.saldoProprio,
+        saldoAcumuladoAnterior: carryIn,
+        usadoDaReserva,
+        receitaEfetiva,
+        saldoMesFinal,
+        saldoAcumuladoFinal
+      };
+    }
+
+    carry = saldoAcumuladoFinal;
+    mCursor = getNextMonthString(mCursor, 1);
+  }
+
+  const fallbackCore = computeMonthCore(targetMonthId);
+  return {
+    ...fallbackCore.t,
+    enabled: true,
+    startMonth,
+    isBeforeStart: false,
+    receitaPropria: fallbackCore.receitaPropria,
+    contasFixasVariaveis: fallbackCore.contasFixas,
+    cartoesAtivosMes: fallbackCore.cartoesAtivos,
+    despesasTotal: fallbackCore.despesasTotal,
+    saldoProprio: fallbackCore.saldoProprio,
+    saldoAcumuladoAnterior: 0,
+    usadoDaReserva: 0,
+    receitaEfetiva: fallbackCore.receitaPropria,
+    saldoMesFinal: fallbackCore.saldoProprio,
+    saldoAcumuladoFinal: Math.max(0, fallbackCore.saldoProprio)
+  };
+}
+
+/**
+ * Atualiza a configuração de mês inicial / ativação do Saldo Livre Acumulativo
+ */
+window.onCumulativeConfigChange = function() {
+  if (!dbState) return;
+  const startSel = document.getElementById('cumulative-start-month');
+  const toggleEl = document.getElementById('cumulative-enabled-toggle');
+
+  const cfg = getCumulativeConfig();
+  if (startSel && startSel.value) cfg.startMonth = startSel.value;
+  if (toggleEl) cfg.enabled = !!toggleEl.checked;
+  dbState.cumulativeConfig = cfg;
+
+  saveDatabase(currentUser);
+  const mObj = MONTHS_LIST.find((m) => m.id === cfg.startMonth);
+  showToast(
+    cfg.enabled
+      ? `Saldo Livre Acumulado ativo a partir de ${mObj ? mObj.short : cfg.startMonth}!`
+      : 'Saldo Livre Acumulado pausado.',
+    'info'
+  );
+};
+
+// ============================================================
+// 3.7 RESERVA DE EMERGÊNCIA (PAGUE-SE PRIMEIRO — R$ 100,00)
+// ============================================================
+
+function isEmergencyCategory(cat) {
+  return cat === EMERGENCY_CATEGORY;
+}
+
+function getEmergencyFundConfig() {
+  if (!dbState) {
+    return {
+      monthlySuggested: EMERGENCY_DEFAULT_SUGGESTED,
+      goalAmount: 10000,
+      initialBalance: 0,
+      yieldLabel: 'Caixinha / CDB 100% CDI',
+      recurringDismissed: false
+    };
+  }
+  if (!dbState.emergencyFund || typeof dbState.emergencyFund !== 'object') {
+    dbState.emergencyFund = {
+      monthlySuggested: EMERGENCY_DEFAULT_SUGGESTED,
+      goalAmount: 10000,
+      initialBalance: 0,
+      yieldLabel: 'Caixinha / CDB 100% CDI',
+      recurringDismissed: false
+    };
+  }
+  const cfg = dbState.emergencyFund;
+  if (isNaN(parseFloat(cfg.monthlySuggested)) || parseFloat(cfg.monthlySuggested) <= 0) {
+    cfg.monthlySuggested = EMERGENCY_DEFAULT_SUGGESTED;
+  }
+  if (isNaN(parseFloat(cfg.goalAmount)) || parseFloat(cfg.goalAmount) <= 0) {
+    cfg.goalAmount = 10000;
+  }
+  if (isNaN(parseFloat(cfg.initialBalance)) || parseFloat(cfg.initialBalance) < 0) {
+    cfg.initialBalance = 0;
+  }
+  if (!cfg.yieldLabel) {
+    cfg.yieldLabel = 'Caixinha / CDB 100% CDI';
+  }
+  return cfg;
+}
+
+/**
+ * Garante que a configuração da Reserva de Emergência e sua conta fixa prioritária
+ * (valor sugerido R$ 100,00) estejam inicializadas mesmo em bancos antigos.
+ */
+function ensureEmergencyFundSetup() {
+  if (!dbState) return false;
+  let changed = false;
+  if (!dbState.emergencyFund || typeof dbState.emergencyFund !== 'object') {
+    getEmergencyFundConfig();
+    changed = true;
+  }
+  const cfg = getEmergencyFundConfig();
+  if (!Array.isArray(dbState.recurringBills)) {
+    dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
+    changed = true;
+  } else if (!cfg.recurringDismissed) {
+    const hasEmergencyBill = dbState.recurringBills.some(
+      (b) => b.id === 'rec_reserva_emergencia' || isEmergencyCategory(b.categoria)
+    );
+    if (!hasEmergencyBill) {
+      dbState.recurringBills.unshift({
+        id: 'rec_reserva_emergencia',
+        descricao: 'Reserva de Emergência',
+        diaVencimento: 5,
+        valor: cfg.monthlySuggested || EMERGENCY_DEFAULT_SUGGESTED,
+        categoria: EMERGENCY_CATEGORY,
+        responsavel: 'Casa',
+        formaPagamento: 'pix',
+        ativo: true
+      });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Calcula todos os indicadores da Reserva de Emergência a partir das transações
+ * da categoria "Reserva de Emergência" + saldo inicial configurado.
+ */
+function getEmergencyFundSummary(targetMonthId = currentMonth) {
+  const cfg = getEmergencyFundConfig();
+  const txs = (dbState?.transactions || []).filter((tx) => isEmergencyCategory(tx.categoria));
+
+  const sortedTxs = [...txs].sort((a, b) => {
+    const dA = getTransactionDueDate(a);
+    const dB = getTransactionDueDate(b);
+    return dB.localeCompare(dA);
+  });
+
+  let confirmedDeposits = 0;
+  let pendingDeposits = 0;
+  let confirmedWithdrawals = 0;
+  let depositCount = 0;
+  let withdrawalCount = 0;
+
+  let monthSavedConfirmed = 0;
+  let monthSavedPending = 0;
+  let monthWithdrawn = 0;
+
+  sortedTxs.forEach((tx) => {
+    const val = parseFloat(tx.valor) || 0;
+    const isConfirmed = tx.status === 'pago' || tx.status === 'recebido';
+    const isWithdrawal = tx.tipo === 'receita' || tx.emergencyAction === 'resgate';
+
+    if (isWithdrawal) {
+      withdrawalCount++;
+      if (isConfirmed) confirmedWithdrawals += val;
+      if (tx.mes === targetMonthId && isConfirmed) monthWithdrawn += val;
+    } else {
+      depositCount++;
+      if (isConfirmed) {
+        confirmedDeposits += val;
+        if (tx.mes === targetMonthId) monthSavedConfirmed += val;
+      } else {
+        pendingDeposits += val;
+        if (tx.mes === targetMonthId) monthSavedPending += val;
+      }
+    }
+  });
+
+  confirmedDeposits = Math.round(confirmedDeposits * 100) / 100;
+  pendingDeposits = Math.round(pendingDeposits * 100) / 100;
+  confirmedWithdrawals = Math.round(confirmedWithdrawals * 100) / 100;
+  monthSavedConfirmed = Math.round(monthSavedConfirmed * 100) / 100;
+  monthSavedPending = Math.round(monthSavedPending * 100) / 100;
+  monthWithdrawn = Math.round(monthWithdrawn * 100) / 100;
+
+  const initialBalance = parseFloat(cfg.initialBalance) || 0;
+  const totalSaved = Math.max(0, Math.round((initialBalance + confirmedDeposits - confirmedWithdrawals) * 100) / 100);
+  const goalAmount = Math.max(1, parseFloat(cfg.goalAmount) || 10000);
+  const progressPercent = Math.min(100, Math.round((totalSaved / goalAmount) * 1000) / 10);
+
+  const essentialMonthly = (dbState?.recurringBills || [])
+    .filter((b) => !isEmergencyCategory(b.categoria) && b.id !== 'rec_reserva_emergencia')
+    .reduce((acc, b) => acc + (parseFloat(b.valor) || 0), 0);
+  const monthsCovered = essentialMonthly > 0 ? Math.round((totalSaved / essentialMonthly) * 10) / 10 : 0;
+
+  const suggested = parseFloat(cfg.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED;
+  const projection12m = Math.round((totalSaved + suggested * 12) * 100) / 100;
+
+  return {
+    cfg,
+    allTxs: sortedTxs,
+    initialBalance,
+    confirmedDeposits,
+    pendingDeposits,
+    confirmedWithdrawals,
+    totalSaved,
+    goalAmount,
+    progressPercent,
+    essentialMonthly: Math.round(essentialMonthly * 100) / 100,
+    monthsCovered,
+    suggested,
+    projection12m,
+    depositCount,
+    withdrawalCount,
+    monthSavedConfirmed,
+    monthSavedPending,
+    monthWithdrawn,
+    monthHasConfirmedDeposit: monthSavedConfirmed > 0
+  };
+}
+
+/**
+ * Renderiza a aba dedicada da Reserva de Emergência e sincroniza os indicadores de pendência
+ */
+function renderEmergencyTab() {
+  if (!dbState) return;
+  const summary = getEmergencyFundSummary(currentMonth);
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  const monthShort = monthObj ? monthObj.short : currentMonth;
+
+  // Badges de pendência na navegação (indica se o aporte do mês atual ainda não foi guardado)
+  const badgeD = document.getElementById('badge-emergency-pending-desktop');
+  const badgeM = document.getElementById('badge-emergency-pending-mobile');
+  if (badgeD) {
+    if (!summary.monthHasConfirmedDeposit) badgeD.classList.remove('hidden');
+    else badgeD.classList.add('hidden');
+  }
+  if (badgeM) {
+    if (!summary.monthHasConfirmedDeposit) badgeM.classList.remove('hidden');
+    else badgeM.classList.add('hidden');
+  }
+
+  // Hero Card
+  const totalEl = document.getElementById('emergency-total-saved');
+  const goalLabelEl = document.getElementById('emergency-goal-label');
+  const monthsCoveredEl = document.getElementById('emergency-months-covered');
+  const progressBarEl = document.getElementById('emergency-progress-bar');
+  const statusPillEl = document.getElementById('emergency-month-status-pill');
+  const quickSaveLabelEl = document.getElementById('btn-emergency-quick-save-label');
+  const yieldDisplayEl = document.getElementById('emergency-yield-display');
+
+  if (totalEl) totalEl.textContent = formatBRL(summary.totalSaved);
+  if (goalLabelEl) goalLabelEl.textContent = `Meta: ${formatBRL(summary.goalAmount)} (${summary.progressPercent.toFixed(1)}%)`;
+  if (monthsCoveredEl) monthsCoveredEl.textContent = `Cobre ${summary.monthsCovered.toFixed(1)} meses de contas`;
+  if (progressBarEl) progressBarEl.style.width = `${summary.progressPercent}%`;
+  if (yieldDisplayEl) yieldDisplayEl.textContent = summary.cfg.yieldLabel;
+  if (quickSaveLabelEl) {
+    quickSaveLabelEl.textContent = summary.monthHasConfirmedDeposit
+      ? `+ Guardar mais ${formatBRL(summary.suggested)}`
+      : `Guardar ${formatBRL(summary.suggested)} Agora`;
+  }
+  if (statusPillEl) {
+    if (summary.monthHasConfirmedDeposit) {
+      statusPillEl.textContent = `✅ ${formatBRL(summary.monthSavedConfirmed)} guardado em ${monthShort}!`;
+      statusPillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/25 text-emerald-100 border border-emerald-300/40';
+    } else if (summary.monthSavedPending > 0) {
+      statusPillEl.textContent = `⏳ ${formatBRL(summary.monthSavedPending)} programado em ${monthShort}`;
+      statusPillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30';
+    } else {
+      statusPillEl.textContent = `⏳ Sugestão de ${monthShort}: ${formatBRL(summary.suggested)}`;
+      statusPillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30';
+    }
+  }
+
+  // 4 Mini KPIs
+  const kpiMonth = document.getElementById('emergency-kpi-month');
+  const kpiMonthSub = document.getElementById('emergency-kpi-month-sub');
+  const kpiSugg = document.getElementById('emergency-kpi-suggested');
+  const kpiProj12 = document.getElementById('emergency-kpi-proj12');
+  const kpiCounts = document.getElementById('emergency-kpi-counts');
+  const kpiInitSub = document.getElementById('emergency-kpi-initial-sub');
+
+  if (kpiMonth) kpiMonth.textContent = formatBRL(summary.monthSavedConfirmed);
+  if (kpiMonthSub) {
+    kpiMonthSub.textContent = summary.monthSavedPending > 0
+      ? `${monthShort} • +${formatBRL(summary.monthSavedPending)} pendente`
+      : `Confirmado em ${monthShort}`;
+  }
+  if (kpiSugg) kpiSugg.textContent = formatBRL(summary.suggested);
+  if (kpiProj12) kpiProj12.textContent = formatBRL(summary.projection12m);
+  if (kpiCounts) kpiCounts.textContent = `${summary.depositCount} / ${summary.withdrawalCount}`;
+  if (kpiInitSub) kpiInitSub.textContent = `Saldo inicial: ${formatBRL(summary.initialBalance)}`;
+
+  // Formulário defaults (mês, data e valor sugerido)
+  const mesSelect = document.getElementById('emergency-mes');
+  if (mesSelect) {
+    if (mesSelect.options && mesSelect.options.length !== MONTHS_LIST.length) {
+      mesSelect.innerHTML = MONTHS_LIST.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
+    }
+    mesSelect.value = currentMonth;
+  }
+  const dataInput = document.getElementById('emergency-data');
+  if (dataInput && (!dataInput.value || !dataInput.value.startsWith(currentMonth))) {
+    const today = new Date();
+    const todayMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    dataInput.value = currentMonth === todayMonth
+      ? today.toISOString().split('T')[0]
+      : buildDateForMonth(currentMonth, 5);
+  }
+  const valorInput = document.getElementById('emergency-valor');
+  if (valorInput && (!valorInput.value || valorInput.value.trim() === '')) {
+    valorInput.value = formatInputDecimalBR(summary.suggested);
+  }
+
+  // Inputs de configuração
+  const cfgSugg = document.getElementById('emergency-cfg-suggested');
+  const cfgGoal = document.getElementById('emergency-cfg-goal');
+  const cfgInit = document.getElementById('emergency-cfg-initial');
+  const cfgYield = document.getElementById('emergency-cfg-yield');
+  if (cfgSugg) cfgSugg.value = formatInputDecimalBR(summary.suggested);
+  if (cfgGoal) cfgGoal.value = formatInputDecimalBR(summary.goalAmount);
+  if (cfgInit) cfgInit.value = formatInputDecimalBR(summary.initialBalance);
+  if (cfgYield) cfgYield.value = summary.cfg.yieldLabel;
+
+  // Histórico de movimentações
+  const listEl = document.getElementById('emergency-history-list');
+  const emptyEl = document.getElementById('emergency-history-empty');
+  const countEl = document.getElementById('emergency-history-count');
+
+  if (countEl) countEl.textContent = `${summary.allTxs.length} movimentação(ões)`;
+  if (!listEl) return;
+
+  if (summary.allTxs.length === 0) {
+    listEl.innerHTML = '';
+    if (emptyEl) emptyEl.classList.remove('hidden');
+    return;
+  }
+
+  if (emptyEl) emptyEl.classList.add('hidden');
+  listEl.innerHTML = summary.allTxs.map((tx) => {
+    const isWithdrawal = tx.tipo === 'receita' || tx.emergencyAction === 'resgate';
+    const statusInfo = getTransactionStatusInfo(tx);
+    const mInfo = MONTHS_LIST.find((m) => m.id === tx.mes);
+    const mShort = mInfo ? mInfo.short : tx.mes;
+    const iconBg = isWithdrawal ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600';
+    const iconCls = isWithdrawal ? 'fa-hand-holding-dollar' : 'fa-shield-halved';
+    const valCls = isWithdrawal ? 'text-amber-700' : 'text-emerald-700';
+    const sign = isWithdrawal ? '-' : '+';
+
+    return `
+      <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70 transition">
+        <div class="flex items-start gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl ${iconBg} flex items-center justify-center shrink-0 text-sm">
+            <i class="fa-solid ${iconCls}"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-sm text-slate-900 truncate">${escapeHTML(tx.descricao)}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${isWithdrawal ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                ${isWithdrawal ? 'Resgate' : 'Aporte'}
+              </span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${mShort}</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+              <span>${formatDateBr(getTransactionDueDate(tx))}</span>
+              <span>•</span>
+              <span>${escapeHTML(tx.responsavel || 'Casa')}</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center justify-between sm:justify-end gap-2.5 pt-1 sm:pt-0">
+          <button type="button" onclick="toggleTransactionStatus('${tx.id}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition inline-flex items-center gap-1 ${statusInfo.badgeClass}" title="${statusInfo.nextAction}">
+            <i class="${statusInfo.icon} text-[10px]"></i>
+            <span>${statusInfo.label}</span>
+          </button>
+          <span class="text-sm sm:text-base font-extrabold font-display ${valCls} whitespace-nowrap">${sign}${formatBRL(tx.valor)}</span>
+          <button type="button" onclick="deleteTransaction('${tx.id}')" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir movimentação">
+            <i class="fa-solid fa-trash-can text-xs"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.setEmergencyQuickAmount = function(val) {
+  const el = document.getElementById('emergency-valor');
+  if (el) el.value = formatInputDecimalBR(val);
+};
+
+window.onEmergencyActionChange = function() {
+  const selected = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+  const descEl = document.getElementById('emergency-desc');
+  const hintEl = document.getElementById('emergency-action-hint');
+  const btnEl = document.getElementById('emergency-submit-btn');
+  const labelEl = document.getElementById('emergency-submit-label');
+
+  if (selected === 'resgate') {
+    if (descEl && (!descEl.value || descEl.value === 'Reserva de Emergência')) {
+      descEl.value = 'Resgate Reserva de Emergência';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Retira da Reserva de Emergência e entra como receita no mês para cobrir o imprevisto.';
+      hintEl.className = 'text-[11px] text-amber-700 mt-1.5';
+    }
+    if (btnEl) {
+      btnEl.className = 'w-full sm:w-auto px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-amber-600/20 active:scale-95 transition flex items-center justify-center gap-2';
+    }
+    if (labelEl) labelEl.textContent = 'Registrar Resgate';
+  } else {
+    if (descEl && (!descEl.value || descEl.value === 'Resgate Reserva de Emergência')) {
+      descEl.value = 'Reserva de Emergência';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Sai do saldo do mês e entra na sua Reserva de Emergência.';
+      hintEl.className = 'text-[11px] text-emerald-700 mt-1.5';
+    }
+    if (btnEl) {
+      btnEl.className = 'w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center justify-center gap-2';
+    }
+    if (labelEl) labelEl.textContent = 'Guardar na Reserva';
+  }
+};
+
+/**
+ * Atalho 1-clique: guarda o valor sugerido (padrão R$ 100,00) na Reserva de Emergência do mês atual.
+ * Se já existir um lançamento pendente da reserva neste mês, confirma como pago em vez de duplicar.
+ */
+window.quickSaveEmergencySuggested = function() {
+  if (!dbState) return;
+  const cfg = getEmergencyFundConfig();
+  const amount = Math.round((parseFloat(cfg.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED) * 100) / 100;
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  // Se já existir um aporte pendente no mês atual, apenas efetiva
+  const pendingTx = (dbState.transactions || []).find(
+    (tx) => tx.mes === currentMonth && isEmergencyCategory(tx.categoria) && tx.tipo === 'despesa' && tx.status !== 'pago' && tx.status !== 'recebido'
+  );
+  if (pendingTx) {
+    pendingTx.status = 'pago';
+    pendingTx.paidAt = todayStr;
+    saveDatabase(currentUser);
+    showToast(`Reserva de Emergência de ${formatBRL(pendingTx.valor)} confirmada! 🛡️`, 'success');
+    return;
+  }
+
+  const today = new Date();
+  const todayMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const txDate = currentMonth === todayMonth ? todayStr : buildDateForMonth(currentMonth, 5);
+
+  const newTx = {
+    id: `tx_emg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    tipo: 'despesa',
+    status: 'pago',
+    paidAt: txDate,
+    valor: amount,
+    mes: currentMonth,
+    data: txDate,
+    dataVencimento: txDate,
+    descricao: 'Reserva de Emergência',
+    categoria: EMERGENCY_CATEGORY,
+    formaPagamento: 'pix',
+    responsavel: 'Casa',
+    lancadoPor: currentUser,
+    parcelasTotal: 1,
+    parcelaAtual: 1,
+    emergencyAction: 'deposito'
+  };
+
+  dbState.transactions.push(newTx);
+  saveDatabase(currentUser);
+  showToast(`${formatBRL(amount)} guardado na Reserva de Emergência! 🛡️`, 'success');
+};
+
+window.handleEmergencyFormSubmit = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!dbState) return;
+
+  const action = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+  const valor = parseDecimalBR(document.getElementById('emergency-valor')?.value);
+  const desc = (document.getElementById('emergency-desc')?.value || '').trim() || (action === 'resgate' ? 'Resgate Reserva de Emergência' : 'Reserva de Emergência');
+  const mes = document.getElementById('emergency-mes')?.value || currentMonth;
+  const data = document.getElementById('emergency-data')?.value || buildDateForMonth(mes, 5);
+  const responsavel = document.getElementById('emergency-resp')?.value || 'Casa';
+  const statusRaw = document.getElementById('emergency-status')?.value || 'pago';
+
+  if (isNaN(valor) || valor <= 0) {
+    showToast('Informe um valor válido maior que zero!', 'error');
+    return;
+  }
+
+  const isWithdrawal = action === 'resgate';
+  const status = statusRaw === 'pago' ? (isWithdrawal ? 'recebido' : 'pago') : 'pendente';
+
+  const newTx = {
+    id: `tx_emg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    tipo: isWithdrawal ? 'receita' : 'despesa',
+    status,
+    paidAt: status !== 'pendente' ? data : null,
+    valor: Math.round(valor * 100) / 100,
+    mes,
+    data,
+    dataVencimento: data,
+    descricao: desc,
+    categoria: EMERGENCY_CATEGORY,
+    formaPagamento: 'pix',
+    responsavel,
+    lancadoPor: currentUser,
+    parcelasTotal: 1,
+    parcelaAtual: 1,
+    emergencyAction: action
+  };
+
+  dbState.transactions.push(newTx);
+  saveDatabase(currentUser);
+
+  // Restaura o valor sugerido no campo para facilitar o próximo aporte
+  const cfg = getEmergencyFundConfig();
+  const valorEl = document.getElementById('emergency-valor');
+  if (valorEl) valorEl.value = formatInputDecimalBR(cfg.monthlySuggested);
+
+  showToast(
+    isWithdrawal
+      ? `Resgate de ${formatBRL(newTx.valor)} registrado na Reserva de Emergência!`
+      : `${formatBRL(newTx.valor)} guardado na Reserva de Emergência! 🛡️`,
+    'success'
+  );
+};
+
+window.handleSaveEmergencyConfig = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!dbState) return;
+
+  const suggested = parseDecimalBR(document.getElementById('emergency-cfg-suggested')?.value);
+  const goal = parseDecimalBR(document.getElementById('emergency-cfg-goal')?.value);
+  const initial = parseDecimalBR(document.getElementById('emergency-cfg-initial')?.value);
+  const yieldLabel = (document.getElementById('emergency-cfg-yield')?.value || '').trim() || 'Caixinha / CDB 100% CDI';
+
+  if (isNaN(suggested) || suggested <= 0) {
+    showToast('Informe um valor sugerido mensal válido!', 'error');
+    return;
+  }
+  if (isNaN(goal) || goal <= 0) {
+    showToast('Informe uma meta válida!', 'error');
+    return;
+  }
+
+  const cfg = getEmergencyFundConfig();
+  cfg.monthlySuggested = Math.round(suggested * 100) / 100;
+  cfg.goalAmount = Math.round(goal * 100) / 100;
+  cfg.initialBalance = (!isNaN(initial) && initial >= 0) ? Math.round(initial * 100) / 100 : 0;
+  cfg.yieldLabel = yieldLabel;
+  dbState.emergencyFund = cfg;
+
+  // Atualiza também o valor sugerido da conta fixa da Reserva de Emergência, se ativa
+  const emgBill = (dbState.recurringBills || []).find((b) => b.id === 'rec_reserva_emergencia');
+  if (emgBill) {
+    emgBill.valor = cfg.monthlySuggested;
+  }
+
+  const valorEl = document.getElementById('emergency-valor');
+  if (valorEl) valorEl.value = formatInputDecimalBR(cfg.monthlySuggested);
+
+  saveDatabase(currentUser);
+  showToast(`Configurações da Reserva salvas (sugerido ${formatBRL(cfg.monthlySuggested)}/mês)! 🛡️`, 'success');
+};
+
+window.applySixMonthsGoalSuggestion = function() {
+  const summary = getEmergencyFundSummary(currentMonth);
+  const sixMonths = Math.max(1000, Math.round(summary.essentialMonthly * 6 * 100) / 100);
+  const goalEl = document.getElementById('emergency-cfg-goal');
+  if (goalEl) goalEl.value = formatInputDecimalBR(sixMonths);
+  showToast(`Sugestão de 6 meses de contas: ${formatBRL(sixMonths)} (clique em Salvar Configurações)`, 'info');
+};
+
+/**
  * Abre o modal perguntando se deseja replicar alterações de uma conta fixa para todos os meses
  */
 function openReplicateFixedModal(summaryHtml, monthId, onConfirmCallback) {
@@ -5535,9 +6221,23 @@ function loadLocalDatabase() {
       saveLocalDatabase();
     }
 
+    // Garante inicialização da configuração de Saldo Livre Acumulativo (começando pelo mês operacional atual)
+    if (dbState && !dbState.cumulativeConfig) {
+      dbState.cumulativeConfig = {
+        enabled: true,
+        startMonth: getOperationalMonth()
+      };
+      saveLocalDatabase();
+    }
+
     // Garante inicialização das contas recorrentes se ausente
     if (dbState && (!dbState.recurringBills || !Array.isArray(dbState.recurringBills) || dbState.recurringBills.length === 0)) {
       dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
+      saveLocalDatabase();
+    }
+
+    // Garante inicialização da Reserva de Emergência (valor sugerido R$ 100,00 sempre primeira)
+    if (ensureEmergencyFundSetup()) {
       saveLocalDatabase();
     }
 
@@ -5653,6 +6353,7 @@ function initFirebaseIntegration() {
           // Se não estivermos no meio de um envio nosso, aplica o estado vindo da nuvem
           if (!isSyncingToCloud) {
             dbState = cloudData.dbState;
+            ensureEmergencyFundSetup();
             saveLocalDatabase();
             refreshAllUI();
             showToast('Dados sincronizados da nuvem!', 'info');
@@ -5875,8 +6576,8 @@ function switchActiveUserFast() {
 function switchTab(tabId) {
   currentTab = tabId;
 
-  // Abas
-  const tabs = ['dashboard', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
+  // Abas (Reserva de Emergência sempre primeira!)
+  const tabs = ['emergency', 'dashboard', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
   tabs.forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) {
@@ -5891,9 +6592,11 @@ function switchTab(tabId) {
     const dBtn = document.getElementById(`nav-desktop-${t}`);
     if (dBtn) {
       if (t === tabId) {
-        dBtn.className = 'desktop-nav-btn active px-4 py-2 text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-2';
+        dBtn.className = 'desktop-nav-btn active px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-100/90 border border-emerald-200 transition flex items-center gap-1.5';
+      } else if (t === 'emergency') {
+        dBtn.className = 'desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center gap-1.5';
       } else {
-        dBtn.className = 'desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2';
+        dBtn.className = 'desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5';
       }
     }
 
@@ -5901,15 +6604,19 @@ function switchTab(tabId) {
     const mBtn = document.getElementById(`nav-mobile-${t}`);
     if (mBtn) {
       if (t === tabId) {
-        mBtn.className = 'mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold';
+        mBtn.className = 'mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold relative';
+      } else if (t === 'emergency') {
+        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-emerald-600/80 hover:text-emerald-700 relative';
       } else {
-        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600';
+        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative';
       }
     }
   });
 
   // Re-render específicos
-  if (tabId === 'dashboard') {
+  if (tabId === 'emergency') {
+    renderEmergencyTab();
+  } else if (tabId === 'dashboard') {
     renderDashboardTab();
   } else if (tabId === 'transactions') {
     renderTransactionsTab();
@@ -5946,6 +6653,7 @@ function navigateMonth(direction) {
 
 function refreshAllUI() {
   updatePaymentMethodDropdowns();
+  renderEmergencyTab();
   renderDashboardTab();
   renderTransactionsTab();
   renderPaymentsTab();
@@ -6110,17 +6818,55 @@ function filterTransactionsByStatus(statusKey) {
 function renderDashboardTab() {
   if (!dbState) return;
 
-  const totals = getMonthFinancialTotals(currentMonth);
+  const cum = getCumulativeFinancialState(currentMonth);
   const {
     monthTxs,
     activeCardIds,
     terceirosReceita,
-    receitaLiquidaReal,
+    receitaPropria,
+    receitaEfetiva,
     contasFixasVariaveis,
     terceirosAbateCartao,
     cartoesAtivosMes,
-    saldoLivre
-  } = totals;
+    despesasTotal,
+    saldoProprio,
+    saldoAcumuladoAnterior,
+    usadoDaReserva,
+    saldoMesFinal,
+    saldoAcumuladoFinal
+  } = cum;
+
+  // Receita exibida no KPI: inclui a reserva acumulada APENAS quando o gasto superou a receita própria
+  const receitaLiquidaReal = receitaEfetiva;
+  const saldoLivre = saldoMesFinal;
+
+  // 0. Banner Prioritário #1: Reserva de Emergência (Pague-se Primeiro)
+  const emgSummary = getEmergencyFundSummary(currentMonth);
+  const dashEmgTotal = document.getElementById('dash-emergency-total');
+  const dashEmgBadge = document.getElementById('dash-emergency-month-badge');
+  const dashEmgSummaryEl = document.getElementById('dash-emergency-summary');
+  const dashEmgBtnLabel = document.getElementById('dash-btn-emergency-quick-label');
+  const dashMonthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  const dashMonthShort = dashMonthObj ? dashMonthObj.short : currentMonth;
+
+  if (dashEmgTotal) dashEmgTotal.textContent = formatBRL(emgSummary.totalSaved);
+  if (dashEmgBadge) {
+    if (emgSummary.monthHasConfirmedDeposit) {
+      dashEmgBadge.textContent = `✅ Guardado em ${dashMonthShort}: ${formatBRL(emgSummary.monthSavedConfirmed)}`;
+      dashEmgBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
+    } else {
+      dashEmgBadge.textContent = `⏳ Sugerido ${dashMonthShort}: ${formatBRL(emgSummary.suggested)}`;
+      dashEmgBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+    }
+  }
+  if (dashEmgSummaryEl) {
+    dashEmgSummaryEl.innerHTML = `Total guardado: <strong id="dash-emergency-total" class="text-emerald-950 font-extrabold">${formatBRL(emgSummary.totalSaved)}</strong> (${emgSummary.progressPercent.toFixed(1)}% da meta de ${formatBRL(emgSummary.goalAmount)}) • Sugestão mensal: <strong>${formatBRL(emgSummary.suggested)}</strong>.`;
+  }
+  if (dashEmgBtnLabel) {
+    dashEmgBtnLabel.textContent = emgSummary.monthHasConfirmedDeposit
+      ? `+ Guardar ${formatBRL(emgSummary.suggested)}`
+      : `Guardar ${formatBRL(emgSummary.suggested)}`;
+  }
 
   // 1. Banner Cofre de Regularização (Dívidas Congeladas dos Cartões Pausados)
   const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
@@ -6139,10 +6885,14 @@ function renderDashboardTab() {
     const rPago = monthTxs
       .filter((t) => (t.tipo === 'receita' || (t.tipo === 'terceiros' && t.terceiroModo === 'somar_receita')) && (t.status === 'pago' || t.status === 'recebido'))
       .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
-    const rPend = Math.max(0, receitaLiquidaReal - rPago);
-    recSub.textContent = terceirosReceita > 0
-      ? `Recebido: ${formatBRL(rPago)} | +Terc: ${formatBRL(terceirosReceita)}`
-      : `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
+    const rPend = Math.max(0, receitaPropria - rPago);
+    if (usadoDaReserva > 0) {
+      recSub.textContent = `Própria: ${formatBRL(receitaPropria)} + Acum.: ${formatBRL(usadoDaReserva)}`;
+    } else if (terceirosReceita > 0) {
+      recSub.textContent = `Recebido: ${formatBRL(rPago)} | +Terc: ${formatBRL(terceirosReceita)}`;
+    } else {
+      recSub.textContent = `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
+    }
   }
 
   const fixSub = document.getElementById('kpi-despesas-subtext');
@@ -6173,23 +6923,108 @@ function renderDashboardTab() {
   saldoLivreEl.textContent = formatBRL(saldoLivre);
   if (saldoLivre >= 0) {
     saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate';
-    saldoLivreHint.textContent = 'Previsão: POSITIVO (+ saldo livre)';
-    saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
-    saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
+    if (usadoDaReserva > 0) {
+      saldoLivreHint.textContent = `Coberto pela reserva • Resta ${formatBRL(saldoAcumuladoFinal)}`;
+      saldoLivreHint.className = 'text-[11px] text-indigo-600 font-bold mt-1';
+      saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm';
+    } else if (cum.enabled && !cum.isBeforeStart && saldoAcumuladoFinal > saldoLivre) {
+      saldoLivreHint.textContent = `Acumulado total: ${formatBRL(saldoAcumuladoFinal)}`;
+      saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
+      saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
+    } else {
+      saldoLivreHint.textContent = 'Previsão: POSITIVO (+ saldo livre)';
+      saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
+      saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
+    }
   } else {
     saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-rose-600 truncate';
-    saldoLivreHint.textContent = 'Alerta: NEGATIVO (no vermelho)';
+    saldoLivreHint.textContent = usadoDaReserva > 0
+      ? `Faltam ${formatBRL(Math.abs(saldoLivre))} mesmo após reserva`
+      : 'Alerta: NEGATIVO (no vermelho)';
     saldoLivreHint.className = 'text-[11px] text-rose-600 font-bold mt-1';
     saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm';
   }
 
-  // 2.5 BANNER DE PREVISÃO MENSAL: POSITIVO VS NEGATIVO
+  // 2.2 CARD DE SALDO LIVRE ACUMULADO (RESERVA DOS MESES ANTERIORES)
+  const startMonthSelect = document.getElementById('cumulative-start-month');
+  const enabledToggle = document.getElementById('cumulative-enabled-toggle');
+  const modePill = document.getElementById('cum-mode-pill');
+  const statusNote = document.getElementById('cum-status-note');
+  const carryInEl = document.getElementById('cum-carry-in');
+  const monthOwnEl = document.getElementById('cum-month-own');
+  const usedInIncomeEl = document.getElementById('cum-used-in-income');
+  const usedHintEl = document.getElementById('cum-used-hint');
+  const usedBoxEl = document.getElementById('cum-used-box');
+  const carryOutEl = document.getElementById('cum-carry-out');
+
+  if (startMonthSelect) {
+    if (startMonthSelect.options.length !== MONTHS_LIST.length) {
+      startMonthSelect.innerHTML = MONTHS_LIST.map((m) => `<option value="${m.id}">${m.short}</option>`).join('');
+    }
+    startMonthSelect.value = cum.startMonth || currentMonth;
+  }
+  if (enabledToggle) enabledToggle.checked = !!cum.enabled;
+
+  if (carryInEl) carryInEl.textContent = formatBRL(saldoAcumuladoAnterior);
+  if (monthOwnEl) {
+    monthOwnEl.textContent = `${saldoProprio >= 0 ? '+' : ''}${formatBRL(saldoProprio)}`;
+    monthOwnEl.className = `text-sm sm:text-base font-bold font-display mt-0.5 ${saldoProprio >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+  }
+  if (usedInIncomeEl) {
+    usedInIncomeEl.textContent = usadoDaReserva > 0 ? `+${formatBRL(usadoDaReserva)}` : formatBRL(0);
+    usedInIncomeEl.className = `text-sm sm:text-base font-bold font-display mt-0.5 ${usadoDaReserva > 0 ? 'text-indigo-700' : 'text-slate-400'}`;
+  }
+  if (usedBoxEl) {
+    usedBoxEl.className = usadoDaReserva > 0
+      ? 'bg-indigo-50 rounded-xl p-3 border border-indigo-200'
+      : 'bg-white/90 rounded-xl p-3 border border-slate-200/80';
+  }
+  if (usedHintEl) {
+    if (usadoDaReserva > 0) {
+      usedHintEl.textContent = 'Entrou na receita p/ pagar contas!';
+    } else if (!cum.enabled) {
+      usedHintEl.textContent = 'Acúmulo pausado';
+    } else if (cum.isBeforeStart) {
+      usedHintEl.textContent = 'Antes do mês inicial';
+    } else if (saldoProprio < 0) {
+      usedHintEl.textContent = 'Sem reserva acumulada p/ cobrir';
+    } else {
+      usedHintEl.textContent = 'Não precisou usar (receita cobriu gastos)';
+    }
+  }
+  if (carryOutEl) carryOutEl.textContent = formatBRL(saldoAcumuladoFinal);
+
+  const startMonthObj = MONTHS_LIST.find((m) => m.id === cum.startMonth);
+  const startLabel = startMonthObj ? startMonthObj.label : cum.startMonth;
+
+  if (modePill && statusNote) {
+    if (!cum.enabled) {
+      modePill.textContent = 'Pausado';
+      modePill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+      statusNote.textContent = 'O acúmulo entre meses está desativado. Ative para acumular sobras dos meses anteriores.';
+    } else if (cum.isBeforeStart) {
+      modePill.textContent = `Inicia em ${startMonthObj ? startMonthObj.short : cum.startMonth}`;
+      modePill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+      statusNote.innerHTML = `Este mês é anterior ao início do acúmulo (<strong>${startLabel}</strong>). O saldo livre passará a acumular a partir de <strong>${startLabel}</strong>.`;
+    } else if (usadoDaReserva > 0) {
+      modePill.textContent = 'Reserva acionada na receita 🛡️';
+      modePill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200';
+      statusNote.innerHTML = `Os gastos superaram a receita própria em <strong>${formatBRL(Math.abs(saldoProprio))}</strong>. Entrou automaticamente <strong>+${formatBRL(usadoDaReserva)}</strong> do acumulado na receita deste mês!`;
+    } else {
+      modePill.textContent = `Acumulando desde ${startMonthObj ? startMonthObj.short : cum.startMonth}`;
+      modePill.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+      statusNote.innerHTML = saldoProprio >= 0
+        ? `Receita cobriu todos os gastos! A sobra de <strong>${formatBRL(saldoProprio)}</strong> somou ao acumulado anterior (${formatBRL(saldoAcumuladoAnterior)}) → total de <strong>${formatBRL(saldoAcumuladoFinal)}</strong> para o próximo mês.`
+        : `Ainda não há saldo acumulado de meses anteriores disponível para cobrir o déficit deste mês.`;
+    }
+  }
+
+  // 2.5 BANNER DE PREVISÃO MENSAL: POSITIVO VS COBERTO PELA RESERVA VS NEGATIVO
   const bannerEl = document.getElementById('dashboard-projection-banner');
   if (bannerEl) {
     const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
     const monthLabel = monthObj ? monthObj.label : currentMonth;
 
-    const despesasTotal = contasFixasVariaveis + cartoesAtivosMes;
     const despesasPagas = monthTxs
       .filter((tx) => tx.tipo === 'despesa' && (tx.status === 'pago' || tx.status === 'recebido'))
       .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
@@ -6200,9 +7035,64 @@ function renderDashboardTab() {
     const pendentesCount = despesasTxList.filter((tx) => tx.status !== 'pago' && tx.status !== 'recebido').length;
     const atrasadasCount = despesasTxList.filter((tx) => getTransactionStatusInfo(tx).statusKey === 'atrasado').length;
 
+    const isCobertoPelaReserva = saldoProprio < 0 && usadoDaReserva > 0 && saldoLivre >= 0;
     const isPositivo = saldoLivre >= 0;
 
-    if (isPositivo) {
+    if (isCobertoPelaReserva) {
+      bannerEl.innerHTML = `
+        <div class="bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg relative overflow-hidden border border-indigo-400/40">
+          <div class="absolute -right-10 -bottom-10 w-48 h-48 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-indigo-500/25 text-indigo-200 border border-indigo-400/40 shadow-sm">
+                  <i class="fa-solid fa-shield-halved text-emerald-400"></i>
+                  COBERTO PELO SALDO ACUMULADO 🛡️
+                </span>
+                <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
+              </div>
+
+              <div class="flex items-baseline gap-2 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Usado do Acumulado na Receita:</span>
+                <span class="text-xl sm:text-3xl font-black font-display text-indigo-300 tracking-tight">
+                  + ${formatBRL(usadoDaReserva)}
+                </span>
+              </div>
+
+              <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+                Os gastos do mês (<strong>${formatBRL(despesasTotal)}</strong>) superaram a receita própria (<strong>${formatBRL(receitaPropria)}</strong>) em <strong>${formatBRL(Math.abs(saldoProprio))}</strong>, mas o seu <strong>Saldo Livre Acumulado</strong> entrou automaticamente na receita para pagar todas as contas! Ainda restam <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong> acumulados para o próximo mês.
+              </p>
+
+              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                  <span>Receita Efetiva: <strong class="text-white">${formatBRL(receitaEfetiva)}</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span>Reserva Restante: <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  <span>A Pagar: <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex sm:flex-col items-stretch gap-2 flex-shrink-0 pt-2 md:pt-0">
+              <button type="button" onclick="switchTab('payments')" class="px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-list-check"></i>
+                <span>Checklist de Contas</span>
+              </button>
+              <button type="button" onclick="filterTransactionsByStatus('pendente')" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-clock"></i>
+                <span>Ver ${pendentesCount} Pendentes</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (isPositivo) {
       bannerEl.innerHTML = `
         <div class="bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg relative overflow-hidden border border-emerald-500/40">
           <div class="absolute -right-10 -bottom-10 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -6214,6 +7104,11 @@ function renderDashboardTab() {
                   PREVISÃO DO MÊS: POSITIVO ✅
                 </span>
                 <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
+                ${(cum.enabled && !cum.isBeforeStart) ? `
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/20 text-teal-200 border border-teal-400/30">
+                    <i class="fa-solid fa-layer-group text-[10px]"></i> Acumulado: ${formatBRL(saldoAcumuladoFinal)}
+                  </span>
+                ` : ''}
                 ${atrasadasCount > 0 ? `
                   <button type="button" onclick="filterTransactionsByStatus('atrasado')" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40 animate-pulse hover:bg-rose-500/30 transition">
                     <i class="fa-solid fa-triangle-exclamation"></i> ${atrasadasCount} em atraso
@@ -6230,7 +7125,9 @@ function renderDashboardTab() {
 
               <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
                 As receitas esperadas superam todas as despesas em <strong>${formatBRL(saldoLivre)}</strong>. 
-                Mesmo pagando todas as contas previstas (${formatBRL(despesasTotal)}), sobrará margem positiva para a reserva ou o cofre de dívidas.
+                ${(cum.enabled && !cum.isBeforeStart)
+                  ? `Com a reserva acumulada dos meses anteriores (${formatBRL(saldoAcumuladoAnterior)}), o total acumulado vai para <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong>.`
+                  : `Mesmo pagando todas as contas previstas (${formatBRL(despesasTotal)}), sobrará margem positiva para a reserva ou o cofre de dívidas.`}
               </p>
 
               <!-- Régua de Status de Contas -->
@@ -6287,7 +7184,7 @@ function renderDashboardTab() {
               </div>
 
               <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                As despesas previstas (<strong>${formatBRL(despesasTotal)}</strong>) superam a receita esperada (<strong>${formatBRL(receitaLiquidaReal)}</strong>). 
+                As despesas previstas (<strong>${formatBRL(despesasTotal)}</strong>) superam a receita esperada (<strong>${formatBRL(receitaLiquidaReal)}</strong>${usadoDaReserva > 0 ? `, já incluindo ${formatBRL(usadoDaReserva)} do acumulado` : ''}). 
                 É necessário renegociar faturas, adiar compras ou cortar gastos variáveis antes do fechamento deste mês.
               </p>
 
@@ -6404,12 +7301,19 @@ function renderCategoryChart(monthTxs) {
   expenses.forEach((tx) => {
     // Normalizar subcategorias de gatos para agrupar visualmente se desejado
     let cat = tx.categoria;
-    if (cat.startsWith('Pets / Gatos')) cat = '🐾 Pets / Gatos';
+    if (isEmergencyCategory(cat)) cat = '🛡️ Reserva de Emergência';
+    else if (cat.startsWith('Pets / Gatos')) cat = '🐾 Pets / Gatos';
     categoryTotals[cat] = (categoryTotals[cat] || 0) + (parseFloat(tx.valor) || 0);
   });
 
-  const labels = Object.keys(categoryTotals);
-  const data = Object.values(categoryTotals);
+  // Garante que "Reserva de Emergência" seja sempre a primeira categoria no gráfico
+  const labels = Object.keys(categoryTotals).sort((a, b) => {
+    const aEmg = a.includes(EMERGENCY_CATEGORY) ? 0 : 1;
+    const bEmg = b.includes(EMERGENCY_CATEGORY) ? 0 : 1;
+    if (aEmg !== bEmg) return aEmg - bEmg;
+    return categoryTotals[b] - categoryTotals[a];
+  });
+  const data = labels.map((l) => categoryTotals[l]);
 
   if (categoryChartInstance) {
     categoryChartInstance.destroy();
@@ -6591,8 +7495,13 @@ function renderTransactionsTab() {
     );
   }
 
-  // Ordenar por data de vencimento decrescente
-  filtered.sort((a, b) => new Date(getTransactionDueDate(b)) - new Date(getTransactionDueDate(a)));
+  // Ordenar: Reserva de Emergência sempre primeiro, depois por data de vencimento decrescente
+  filtered.sort((a, b) => {
+    const aEmg = isEmergencyCategory(a.categoria) ? 0 : 1;
+    const bEmg = isEmergencyCategory(b.categoria) ? 0 : 1;
+    if (aEmg !== bEmg) return aEmg - bEmg;
+    return new Date(getTransactionDueDate(b)) - new Date(getTransactionDueDate(a));
+  });
 
   // Atualizar Contadores & Botão Limpar Filtros
   const countLabel = document.getElementById('transactions-count-label');
@@ -7092,8 +8001,13 @@ function renderPaymentsTab() {
     filteredBills = filteredBills.filter((b) => b.responsavel === respFilter);
   }
 
-  // Ordena por dia de vencimento
-  filteredBills.sort((a, b) => (a.diaVencimento || 0) - (b.diaVencimento || 0));
+  // Ordena: Reserva de Emergência SEMPRE primeiro, depois por dia de vencimento
+  filteredBills.sort((a, b) => {
+    const aEmg = (a.id === 'rec_reserva_emergencia' || isEmergencyCategory(a.categoria)) ? 0 : 1;
+    const bEmg = (b.id === 'rec_reserva_emergencia' || isEmergencyCategory(b.categoria)) ? 0 : 1;
+    if (aEmg !== bEmg) return aEmg - bEmg;
+    return (a.diaVencimento || 0) - (b.diaVencimento || 0);
+  });
 
   if (filteredBills.length === 0) {
     container.innerHTML = '';
@@ -7129,7 +8043,11 @@ function renderPaymentsTab() {
     // Ícone da categoria
     let catIcon = 'fa-file-invoice-dollar';
     let catColor = 'bg-indigo-50 text-indigo-600';
-    if (b.categoria === 'Moradia') {
+    const isEmergencyBill = b.id === 'rec_reserva_emergencia' || isEmergencyCategory(b.categoria);
+    if (isEmergencyBill) {
+      catIcon = 'fa-shield-halved';
+      catColor = 'bg-emerald-100 text-emerald-700';
+    } else if (b.categoria === 'Moradia') {
       catIcon = 'fa-house';
       catColor = 'bg-blue-50 text-blue-600';
     } else if (b.categoria === 'Contas de Consumo') {
@@ -7182,13 +8100,14 @@ function renderPaymentsTab() {
     }
 
     html += `
-      <div class="p-3.5 sm:p-4 bg-white rounded-2xl border ${b.isPaid ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200'} shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-indigo-200 transition">
+      <div class="p-3.5 sm:p-4 bg-white rounded-2xl border ${isEmergencyBill ? 'border-emerald-300 bg-emerald-50/40 ring-1 ring-emerald-200/70' : (b.isPaid ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200')} shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-indigo-200 transition">
         <div class="flex items-start gap-3 min-w-0 flex-1">
           <div class="w-10 h-10 rounded-2xl ${catColor} flex items-center justify-center shrink-0 mt-0.5 text-sm shadow-inner">
             <i class="fa-solid ${catIcon}"></i>
           </div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
+              ${isEmergencyBill ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-600 text-white">1º • Pague-se Primeiro</span>' : ''}
               <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHTML(b.descricao)}</h4>
               ${dueBadge}
               ${respBadge}
@@ -7579,6 +8498,9 @@ window.deleteRecurringBill = function(billId) {
   if (!bill) return;
 
   if (confirm(`Deseja realmente apagar a conta fixa "${bill.descricao}" dos pagamentos mensais? Ela deixará de ser cobrada nos próximos meses.`)) {
+    if (bill.id === 'rec_reserva_emergencia' || isEmergencyCategory(bill.categoria)) {
+      getEmergencyFundConfig().recurringDismissed = true;
+    }
     dbState.recurringBills = dbState.recurringBills.filter((b) => b.id !== billId);
     saveDatabase(currentUser);
     closeRecurringBillModal();
@@ -8829,7 +9751,7 @@ window.openOffsetThirdPartyPurchase = function(purchaseTxId) {
  * Calcula a projeção completa mês a mês de uma lista de compras simuladas
  * Retorna: { months, totalSimulated, minSaldoMonth, negativeMonths, cardPeaks, limitWarnings }
  */
-function computeSimulationProjection(items, estimateEmptyMonths = true) {
+function computeSimulationProjection(items, estimateEmptyMonths = true, useCumulative = true) {
   const validItems = (items || []).filter((it) => it && !isNaN(it.valorTotal) && it.valorTotal > 0);
   if (validItems.length === 0) {
     return {
@@ -8906,6 +9828,34 @@ function computeSimulationProjection(items, estimateEmptyMonths = true) {
   });
 
   const sortedMonthIds = Object.keys(monthBuckets).sort();
+  const cfg = getCumulativeConfig();
+  const cumulativeActive = !!useCumulative && !!cfg.enabled;
+
+  // Monta mapa de deltas por mês (incluindo estimativa para meses sem lançamentos)
+  const extraDeltaByMonth = {};
+  const lastSimMonth = sortedMonthIds[sortedMonthIds.length - 1];
+  if (cumulativeActive && cfg.startMonth && lastSimMonth >= cfg.startMonth) {
+    let cursor = cfg.startMonth;
+    let safety = 0;
+    while (cursor <= lastSimMonth && safety < 120) {
+      safety++;
+      const t = getMonthFinancialTotals(cursor);
+      const hasReal = t.monthTxs.length > 0;
+      const b = monthBuckets[cursor];
+      const delta = {
+        simCredit: b ? b.simCreditTotal : 0,
+        simDebit: b ? b.simDebitTotal : 0
+      };
+      if (!hasReal && estimateEmptyMonths && fallbackTotals) {
+        delta.receitaOverride = fallbackTotals.receitaLiquidaReal;
+        delta.contasFixasOverride = fallbackTotals.contasFixasVariaveis;
+        delta.cartoesOverride = 0;
+      }
+      extraDeltaByMonth[cursor] = delta;
+      cursor = getNextMonthString(cursor, 1);
+    }
+  }
+
   const months = [];
   const cardPeaks = {};
   const limitWarnings = [];
@@ -8962,7 +9912,19 @@ function computeSimulationProjection(items, estimateEmptyMonths = true) {
     const simTotalMonth = Math.round((bucket.simCreditTotal + bucket.simDebitTotal) * 100) / 100;
     const cartoesAtivosFinal = Math.round((cartoesAtivosBase + bucket.simCreditTotal) * 100) / 100;
     const contasFixasFinal = Math.round((contasFixasBase + bucket.simDebitTotal) * 100) / 100;
-    const saldoLivreFinal = Math.round((receitaBase - contasFixasFinal - cartoesAtivosFinal) * 100) / 100;
+
+    let saldoLivreFinal = Math.round((receitaBase - contasFixasFinal - cartoesAtivosFinal) * 100) / 100;
+    let saldoAcumuladoAnterior = 0;
+    let usadoDaReserva = 0;
+    let saldoAcumuladoFinal = 0;
+
+    if (cumulativeActive && cfg.startMonth && mId >= cfg.startMonth) {
+      const cumState = getCumulativeFinancialState(mId, extraDeltaByMonth, true);
+      saldoAcumuladoAnterior = cumState.saldoAcumuladoAnterior;
+      usadoDaReserva = cumState.usadoDaReserva;
+      saldoLivreFinal = cumState.saldoMesFinal;
+      saldoAcumuladoFinal = cumState.saldoAcumuladoFinal;
+    }
 
     const row = {
       monthId: mId,
@@ -8980,7 +9942,10 @@ function computeSimulationProjection(items, estimateEmptyMonths = true) {
       cartoesAtivosFinal,
       cardsBreakdown,
       saldoLivreAtual,
-      saldoLivreFinal
+      saldoLivreFinal,
+      saldoAcumuladoAnterior,
+      usadoDaReserva,
+      saldoAcumuladoFinal
     };
 
     months.push(row);
@@ -9318,7 +10283,8 @@ window.renderSimulationResults = function() {
   if (commitBtn) commitBtn.classList.remove('hidden');
 
   const estimateEmpty = document.getElementById('sim-estimate-empty-months')?.checked !== false;
-  const proj = computeSimulationProjection(allItems, estimateEmpty);
+  const useCumulative = document.getElementById('sim-use-cumulative')?.checked !== false;
+  const proj = computeSimulationProjection(allItems, estimateEmpty, useCumulative);
 
   // Banner de Veredito
   const verdictEl = document.getElementById('sim-verdict-banner');
@@ -9499,6 +10465,10 @@ window.renderSimulationResults = function() {
       `;
     }
 
+    const reserveUsedBadge = m.usadoDaReserva > 0
+      ? `<span class="block text-[10px] font-bold text-indigo-600 mt-0.5">+${formatBRL(m.usadoDaReserva)} da reserva</span>`
+      : '';
+
     tableHtml += `
       <tr class="hover:bg-slate-50/80 transition ${!isPositive ? 'bg-rose-50/30' : ''}">
         <td class="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
@@ -9515,14 +10485,15 @@ window.renderSimulationResults = function() {
           <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
           <span class="font-bold text-slate-800">${formatBRL(m.cartoesAtivosFinal)}</span>
         </td>
-        <td class="py-3 px-4 text-right font-mono text-slate-500 whitespace-nowrap">
-          ${formatBRL(m.saldoLivreAtual)}
-        </td>
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border font-mono font-extrabold text-xs ${saldoFinalColor}">
             <i class="fa-solid ${isPositive ? 'fa-circle-check' : 'fa-triangle-exclamation'} text-[10px]"></i>
             <span>${formatBRL(m.saldoLivreFinal)}</span>
           </span>
+          ${reserveUsedBadge}
+        </td>
+        <td class="py-3 px-4 text-right font-mono whitespace-nowrap">
+          <span class="font-bold text-emerald-700">${formatBRL(m.saldoAcumuladoFinal)}</span>
         </td>
       </tr>
     `;
@@ -9542,13 +10513,15 @@ window.renderSimulationResults = function() {
             <span class="text-slate-500">Total Cartões Ativos</span>
             <span class="font-mono font-semibold text-slate-700">${formatBRL(m.cartoesAtivosFinal)}</span>
           </div>
+          ${m.usadoDaReserva > 0 ? `
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-indigo-600 font-semibold">🛡️ Usado da Reserva</span>
+              <span class="font-mono font-bold text-indigo-700">+${formatBRL(m.usadoDaReserva)}</span>
+            </div>
+          ` : ''}
           <div class="flex items-center justify-between text-xs">
-            <span class="text-slate-500">Saldo Livre (Atual → Final)</span>
-            <span class="font-mono">
-              <span class="text-slate-400">${formatBRL(m.saldoLivreAtual)}</span>
-              <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
-              <strong class="${isPositive ? 'text-emerald-700' : 'text-rose-700'}">${formatBRL(m.saldoLivreFinal)}</strong>
-            </span>
+            <span class="text-slate-500">Saldo Acumulado Final</span>
+            <strong class="font-mono text-emerald-700">${formatBRL(m.saldoAcumuladoFinal)}</strong>
           </div>
         </div>
       </div>
@@ -9875,7 +10848,7 @@ function onTxTypeChange(type, isEditing = false) {
       if (!isEditing) catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
       if (installmentGroup) installmentGroup.classList.add('hidden');
     } else {
-      if (!isEditing) catSelect.value = 'Pets / Gatos';
+      if (!isEditing) catSelect.value = EMERGENCY_CATEGORY;
       if (installmentGroup) {
         if (isEditing) installmentGroup.classList.add('hidden');
         else installmentGroup.classList.remove('hidden');
@@ -10493,8 +11466,12 @@ function exportToExcel() {
     // ABA 2: Resumo_Mensal
     // ---------------------------------------------------------
     const rawResumo = MONTHS_LIST.map((m) => {
-      const totals = getMonthFinancialTotals(m.id);
-      const txs = totals.monthTxs;
+      const cum = getCumulativeFinancialState(m.id);
+      const txs = cum.monthTxs;
+
+      const reservaEmergencia = txs
+        .filter((t) => t.tipo === 'despesa' && isEmergencyCategory(t.categoria))
+        .reduce((acc, t) => acc + parseFloat(t.valor), 0);
 
       const gatos = txs
         .filter((t) => t.tipo === 'despesa' && (t.categoria.includes('Pets') || t.categoria.includes('Gatos')))
@@ -10506,11 +11483,15 @@ function exportToExcel() {
 
       return {
         'Mês': m.label,
-        'Receita Líquida Real (R$)': totals.receitaLiquidaReal,
-        'Contas Fixas e Var (R$)': totals.contasFixasVariaveis,
-        'Cartões Ativos (R$)': totals.cartoesAtivosMes,
-        'Abatido Cartões Terceiros (R$)': totals.terceirosAbateCartao,
-        'Saldo Livre (R$)': totals.saldoLivre,
+        'Reserva de Emergência (R$)': reservaEmergencia,
+        'Receita Própria (R$)': cum.receitaPropria,
+        'Usado da Reserva na Receita (R$)': cum.usadoDaReserva,
+        'Receita Efetiva (R$)': cum.receitaEfetiva,
+        'Contas Fixas e Var (R$)': cum.contasFixasVariaveis,
+        'Cartões Ativos (R$)': cum.cartoesAtivosMes,
+        'Abatido Cartões Terceiros (R$)': cum.terceirosAbateCartao,
+        'Saldo Livre do Mês (R$)': cum.saldoMesFinal,
+        'Saldo Acumulado Final (R$)': cum.saldoAcumuladoFinal,
         'Gastos Gatos (R$)': gatos,
         'Gastos Mercado (R$)': mercado
       };
@@ -10571,6 +11552,7 @@ function importBackupJSON(event) {
       const imported = JSON.parse(e.target.result);
       if (imported && imported.cards && imported.transactions) {
         dbState = imported;
+        ensureEmergencyFundSetup();
         saveDatabase(currentUser);
         showToast('Backup importado e sincronizado com sucesso!', 'success');
       } else {
@@ -10969,15 +11951,18 @@ function getLiveFinancialContext() {
 
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   const monthLabel = monthObj ? monthObj.label : currentMonth;
-  const totals = getMonthFinancialTotals(currentMonth);
-  const monthTxs = totals.monthTxs;
+  const cum = getCumulativeFinancialState(currentMonth);
+  const monthTxs = cum.monthTxs;
 
   // Cartões
   const activeCards = dbState.cards.filter((c) => c.status === 'ativo');
   const pausedCards = dbState.cards.filter((c) => c.status === 'pausado');
 
-  // KPIs (usando fonte única de cálculo com Terceiros)
-  const { receitaLiquidaReal, contasFixasVariaveis, cartoesAtivosMes, saldoLivre } = totals;
+  // KPIs (usando fonte única de cálculo com Terceiros + Saldo Livre Acumulativo)
+  const receitaLiquidaReal = cum.receitaEfetiva;
+  const contasFixasVariaveis = cum.contasFixasVariaveis;
+  const cartoesAtivosMes = cum.cartoesAtivosMes;
+  const saldoLivre = cum.saldoMesFinal;
 
   const totalCofre = pausedCards.reduce(
     (acc, c) => acc + (parseFloat(c.saldoReferencia) || 0),
@@ -11008,6 +11993,8 @@ function getLiveFinancialContext() {
     .slice(0, 4)
     .map(([cat, val]) => `${cat} (${formatBRL(val)})`);
 
+  const emg = getEmergencyFundSummary(currentMonth);
+
   return {
     monthLabel,
     receitaLiquidaReal,
@@ -11015,6 +12002,8 @@ function getLiveFinancialContext() {
     cartoesAtivosMes,
     saldoLivre,
     totalCofre,
+    reservaEmergenciaTotal: emg.totalSaved,
+    reservaEmergenciaMeta: emg.goalAmount,
     gastosGatos,
     topCategorias,
     cartoesAtivosNomes: activeCards.map((c) => `${c.nome} (${c.titular})`),
@@ -11106,7 +12095,7 @@ function parseTransactionCommand(text) {
   const t = text.trim().toLowerCase();
 
   // Precisa conter uma intenção explícita de lançamento ou registro financeiro
-  const hasIntent = /\b(lançar|lancar|adicionar|cadastrar|registrar|novo lançamento|novo lancamento|nova despesa|nova receita|gastei|comprei|paguei)\b/i.test(t);
+  const hasIntent = /\b(lançar|lancar|adicionar|cadastrar|registrar|guardar|novo lançamento|novo lancamento|nova despesa|nova receita|gastei|comprei|paguei)\b/i.test(t);
   if (!hasIntent) return null;
 
   // Extrai valor numérico (ex: R$ 50,00, 50, 120.50, R$50)
@@ -11127,7 +12116,9 @@ function parseTransactionCommand(text) {
 
   // Detecta categoria
   let categoria = 'Outros';
-  if (/\b(mercado|supermercado|compras|feira|atacado|açougue|acougue)\b/i.test(t)) {
+  if (/\b(reserva|emergência|emergencia|caixinha)\b/i.test(t)) {
+    categoria = EMERGENCY_CATEGORY;
+  } else if (/\b(mercado|supermercado|compras|feira|atacado|açougue|acougue)\b/i.test(t)) {
     categoria = 'Mercado';
   } else if (/\b(ração|racao|pet|gato|gatos|areia|veterinário|veterinario|vet|whiskas|golden|premier)\b/i.test(t)) {
     categoria = 'Pets / Gatos';

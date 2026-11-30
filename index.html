@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -237,35 +237,40 @@
       <!-- Desktop Navigation Tabs -->
       <div class="hidden lg:block border-t border-slate-200/60 bg-white/70">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav class="flex space-x-1 py-1" aria-label="Tabs">
-            <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active px-4 py-2 text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-2">
+          <nav class="flex flex-wrap items-center gap-1 py-1" aria-label="Tabs">
+            <button type="button" onclick="switchTab('emergency')" id="nav-desktop-emergency" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-shield-halved text-emerald-600"></i>
+              <span>Reserva</span>
+              <span id="badge-emergency-pending-desktop" class="hidden w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            </button>
+            <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-1.5">
               <i class="fa-solid fa-chart-pie"></i>
               <span>Visão Mensal</span>
             </button>
-            <button type="button" onclick="switchTab('transactions')" id="nav-desktop-transactions" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('transactions')" id="nav-desktop-transactions" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-list-check"></i>
-              <span>Extrato &amp; Lançamentos</span>
+              <span>Extrato</span>
             </button>
-            <button type="button" onclick="switchTab('payments')" id="nav-desktop-payments" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('payments')" id="nav-desktop-payments" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-calendar-check text-indigo-600"></i>
-              <span>Contas &amp; Pagamentos</span>
+              <span>Contas</span>
               <span id="badge-pending-payments-desktop" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full"></span>
             </button>
-            <button type="button" onclick="switchTab('cards')" id="nav-desktop-cards" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('cards')" id="nav-desktop-cards" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-credit-card"></i>
-              <span>Cartões &amp; Dívidas</span>
+              <span>Cartões</span>
             </button>
-            <button type="button" onclick="switchTab('simulator')" id="nav-desktop-simulator" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('simulator')" id="nav-desktop-simulator" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-calculator text-indigo-600"></i>
               <span>Simulador</span>
             </button>
-            <button type="button" onclick="switchTab('thirdparty')" id="nav-desktop-thirdparty" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('thirdparty')" id="nav-desktop-thirdparty" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-handshake"></i>
-              <span>Terceiros &amp; Empréstimos</span>
+              <span>Terceiros</span>
             </button>
-            <button type="button" onclick="switchTab('settings')" id="nav-desktop-settings" class="desktop-nav-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-2">
+            <button type="button" onclick="switchTab('settings')" id="nav-desktop-settings" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-gear"></i>
-              <span>Compartilhar &amp; Excel</span>
+              <span>Excel &amp; Ajustes</span>
             </button>
           </nav>
         </div>
@@ -276,9 +281,273 @@
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
 
       <!-- ========================================== -->
+      <!-- ABA 0: RESERVA DE EMERGÊNCIA (PRIORIDADE)  -->
+      <!-- ========================================== -->
+      <section id="tab-emergency" class="hidden space-y-6 animate-fade-in">
+
+        <!-- Hero Card: Reserva de Emergência -->
+        <div class="bg-gradient-to-br from-emerald-950 via-teal-900 to-emerald-900 rounded-3xl p-5 sm:p-7 text-white shadow-xl relative overflow-hidden border border-emerald-400/20">
+          <div class="absolute -right-12 -top-12 w-56 h-56 bg-emerald-400/15 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="absolute -left-10 -bottom-10 w-44 h-44 bg-teal-300/10 rounded-full blur-2xl pointer-events-none"></div>
+
+          <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div class="space-y-2.5 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30">
+                  <i class="fa-solid fa-shield-halved"></i>
+                  <span>1º • Pague-se Primeiro</span>
+                </span>
+                <span id="emergency-month-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                  ⏳ Sugestão do mês: R$ 100,00
+                </span>
+              </div>
+
+              <div>
+                <p class="text-xs text-emerald-200/80 uppercase tracking-wider font-semibold">Total Guardado na Reserva de Emergência</p>
+                <h2 id="emergency-total-saved" class="text-3xl sm:text-4xl font-extrabold font-display tracking-tight mt-0.5">R$ 0,00</h2>
+              </div>
+
+              <div class="space-y-1.5 max-w-xl">
+                <div class="flex items-center justify-between text-xs text-emerald-100/90">
+                  <span id="emergency-goal-label">Meta: R$ 10.000,00 (0%)</span>
+                  <span id="emergency-months-covered" class="font-semibold text-emerald-200">Cobre 0,0 meses de contas</span>
+                </div>
+                <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+                  <div id="emergency-progress-bar" class="h-full bg-gradient-to-r from-emerald-300 via-teal-300 to-cyan-300 rounded-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+              <button type="button" onclick="quickSaveEmergencySuggested()" id="btn-emergency-quick-save" class="px-5 py-3 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-sm shadow-lg shadow-emerald-950/30 active:scale-95 transition flex items-center justify-center gap-2 whitespace-nowrap">
+                <i class="fa-solid fa-piggy-bank"></i>
+                <span id="btn-emergency-quick-save-label">Guardar R$ 100,00 Agora</span>
+              </button>
+              <div class="text-[11px] text-emerald-200/85 text-center bg-white/10 rounded-xl px-3 py-1.5 border border-white/10">
+                <i class="fa-solid fa-building-columns mr-1"></i>
+                <span id="emergency-yield-display">Caixinha / CDB 100% CDI</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Mini KPIs -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Guardado no Mês</span>
+            <p id="emergency-kpi-month" class="text-lg sm:text-xl font-bold font-display text-emerald-700 mt-1">R$ 0,00</p>
+            <p id="emergency-kpi-month-sub" class="text-[11px] text-slate-400 mt-0.5">Mês atual</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Valor Sugerido / Mês</span>
+            <p id="emergency-kpi-suggested" class="text-lg sm:text-xl font-bold font-display text-teal-700 mt-1">R$ 100,00</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Prioridade #1 todo mês</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Projeção em 12 Meses</span>
+            <p id="emergency-kpi-proj12" class="text-lg sm:text-xl font-bold font-display text-indigo-700 mt-1">R$ 1.200,00</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Mantendo o valor sugerido</p>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Total Aportes / Resgates</span>
+            <p id="emergency-kpi-counts" class="text-lg sm:text-xl font-bold font-display text-slate-800 mt-1">0 / 0</p>
+            <p id="emergency-kpi-initial-sub" class="text-[11px] text-slate-400 mt-0.5">Saldo inicial: R$ 0,00</p>
+          </div>
+        </div>
+
+        <!-- Formulário de Aporte/Resgate + Configurações -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+          <!-- Formulário Principal (2 colunas) -->
+          <form onsubmit="handleEmergencyFormSubmit(event)" class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display flex items-center gap-2">
+                  <i class="fa-solid fa-piggy-bank text-emerald-600"></i>
+                  <span>Movimentar Reserva de Emergência</span>
+                </h3>
+                <p class="text-xs text-slate-500">Salva automaticamente no Extrato e em Contas &amp; Pagamentos com a categoria <strong>Reserva de Emergência</strong>.</p>
+              </div>
+              <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 self-start sm:self-auto">
+                <label class="cursor-pointer">
+                  <input type="radio" name="emergency-action" value="deposito" checked onchange="onEmergencyActionChange()" class="sr-only peer">
+                  <span class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 peer-checked:bg-emerald-600 peer-checked:text-white transition inline-flex items-center gap-1">
+                    <i class="fa-solid fa-arrow-up-from-bracket"></i> Guardar
+                  </span>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="emergency-action" value="resgate" onchange="onEmergencyActionChange()" class="sr-only peer">
+                  <span class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 peer-checked:bg-amber-600 peer-checked:text-white transition inline-flex items-center gap-1">
+                    <i class="fa-solid fa-hand-holding-dollar"></i> Resgatar
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Valor (R$) — sugerido R$ 100,00</label>
+                <input type="text" inputmode="decimal" id="emergency-valor" value="100,00" placeholder="100,00" required class="w-full py-2.5 px-3 text-base font-bold text-emerald-800 bg-emerald-50/50 border border-emerald-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                <div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                  <button type="button" onclick="setEmergencyQuickAmount(50)" class="px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition">R$ 50</button>
+                  <button type="button" onclick="setEmergencyQuickAmount(100)" class="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200 transition">R$ 100 ⭐</button>
+                  <button type="button" onclick="setEmergencyQuickAmount(200)" class="px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition">R$ 200</button>
+                  <button type="button" onclick="setEmergencyQuickAmount(500)" class="px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition">R$ 500</button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Descrição</label>
+                <input type="text" id="emergency-desc" value="Reserva de Emergência" placeholder="Ex: Aporte mensal Caixinha" required class="w-full py-2.5 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                <p id="emergency-action-hint" class="text-[11px] text-emerald-700 mt-1.5">
+                  Sai do saldo do mês e entra na sua Reserva de Emergência.
+                </p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Mês de Referência</label>
+                <select id="emergency-mes" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none"></select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Data</label>
+                <input type="date" id="emergency-data" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Responsável</label>
+                <select id="emergency-resp" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                  <option value="Casa">🏡 Casa (Compartilhado)</option>
+                  <option value="Victor">🧔 Victor</option>
+                  <option value="Rafaela">👩 Rafaela</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                <select id="emergency-status" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                  <option value="pago">✅ Já Guardado / Efetivado</option>
+                  <option value="pendente">⏳ Pendente (Programado)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pt-2 flex justify-end">
+              <button type="submit" id="emergency-submit-btn" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-shield-halved"></i>
+                <span id="emergency-submit-label">Guardar na Reserva</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Card de Configurações da Reserva -->
+          <form onsubmit="handleSaveEmergencyConfig(event)" class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3.5">
+            <div class="pb-2.5 border-b border-slate-100">
+              <h3 class="text-sm font-bold text-slate-900 font-display flex items-center gap-2">
+                <i class="fa-solid fa-sliders text-teal-600"></i>
+                <span>Metas &amp; Configurações</span>
+              </h3>
+              <p class="text-[11px] text-slate-500">Personalize o valor sugerido mensal e a meta da reserva.</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Valor Sugerido por Mês (R$)</label>
+              <input type="text" inputmode="decimal" id="emergency-cfg-suggested" value="100,00" required class="w-full py-2 px-3 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Meta Total da Reserva (R$)</label>
+              <input type="text" inputmode="decimal" id="emergency-cfg-goal" value="10000,00" required class="w-full py-2 px-3 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <button type="button" onclick="applySixMonthsGoalSuggestion()" class="text-[11px] font-semibold text-teal-700 hover:text-teal-800 underline mt-1">
+                Calcular 6 meses de contas fixas
+              </button>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Saldo Inicial Já Guardado (R$)</label>
+              <input type="text" inputmode="decimal" id="emergency-cfg-initial" value="0,00" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Onde Está Guardado</label>
+              <input type="text" id="emergency-cfg-yield" value="Caixinha / CDB 100% CDI" placeholder="Ex: Caixinha Nubank, CDB Inter..." class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-check"></i>
+              <span>Salvar Configurações</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Histórico de Aportes e Resgates -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display">Histórico da Reserva de Emergência</h3>
+              <p class="text-xs text-slate-500">Todos os aportes e resgates registrados na categoria <strong>Reserva de Emergência</strong></p>
+            </div>
+            <span id="emergency-history-count" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 self-start sm:self-auto">
+              0 movimentações
+            </span>
+          </div>
+
+          <div id="emergency-history-empty" class="p-8 text-center text-slate-400">
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-emerald-500 flex items-center justify-center text-xl mb-2.5">
+              <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <p class="text-sm font-bold text-slate-700">Nenhum aporte registrado ainda</p>
+            <p class="text-xs text-slate-500 mt-1">Comece agora clicando em <strong>Guardar R$ 100,00 Agora</strong> acima!</p>
+          </div>
+
+          <div id="emergency-history-list" class="divide-y divide-slate-100">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ========================================== -->
       <!-- ABA 1: VISÃO MENSAL (DASHBOARD)            -->
       <!-- ========================================== -->
       <section id="tab-dashboard" class="space-y-6 animate-fade-in">
+
+        <!-- BANNER #1 (SEMPRE PRIMEIRO): Reserva de Emergência (Pague-se Primeiro) -->
+        <div id="dashboard-emergency-card" class="relative bg-gradient-to-r from-emerald-50 via-teal-50/70 to-white border border-emerald-300/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5">
+            <div class="flex items-start gap-3">
+              <div class="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg flex-shrink-0 mt-0.5 shadow-sm shadow-emerald-600/20">
+                <i class="fa-solid fa-shield-halved"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h2 class="text-sm sm:text-base font-bold text-emerald-950 font-display">
+                    Reserva de Emergência
+                  </h2>
+                  <span class="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-emerald-300">
+                    1º • Pague-se Primeiro
+                  </span>
+                  <span id="dash-emergency-month-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                    Sugerido: R$ 100,00
+                  </span>
+                </div>
+                <p id="dash-emergency-summary" class="text-xs sm:text-sm text-emerald-900/85 mt-1">
+                  Total guardado: <strong id="dash-emergency-total" class="text-emerald-950 font-extrabold">R$ 0,00</strong> • Sugestão mensal de <strong>R$ 100,00</strong>.
+                </p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 self-stretch sm:self-center">
+              <button type="button" onclick="quickSaveEmergencySuggested()" id="dash-btn-emergency-quick" class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <i class="fa-solid fa-piggy-bank"></i>
+                <span id="dash-btn-emergency-quick-label">Guardar R$ 100,00</span>
+              </button>
+              <button type="button" onclick="switchTab('emergency')" class="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+                <span>Abrir Aba</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </button>
+            </div>
+          </div>
+        </div>
         
         <!-- BANNER: Cofre de Regularização Futura (Modo Estabilização) -->
         <div class="relative bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300/80 rounded-2xl p-4 sm:p-5 shadow-sm">
@@ -389,6 +658,70 @@
               <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
                 <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
               </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD: SALDO LIVRE ACUMULADO (RESERVA DOS MESES ANTERIORES) -->
+        <div id="dashboard-cumulative-card" class="bg-gradient-to-br from-emerald-50 via-white to-teal-50/70 rounded-2xl p-4 sm:p-5 border border-emerald-200/90 shadow-sm space-y-3.5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-base shadow-sm shadow-emerald-600/20 shrink-0">
+                <i class="fa-solid fa-layer-group"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display">Saldo Livre Acumulado</h3>
+                  <span id="cum-mode-pill" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Acumulativo Ativo
+                  </span>
+                </div>
+                <p id="cum-status-note" class="text-xs text-slate-600 mt-0.5">
+                  Sobras dos meses anteriores acumulam e entram na receita apenas se os gastos do mês superarem a receita.
+                </p>
+              </div>
+            </div>
+
+            <!-- Controles: A partir de qual mês & Ativar/Pausar -->
+            <div class="flex items-center gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-2xs">
+                <span class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">A partir de:</span>
+                <select id="cumulative-start-month" onchange="onCumulativeConfigChange()" class="text-xs font-bold text-emerald-800 bg-transparent border-none outline-none cursor-pointer">
+                  <!-- Populated by JS -->
+                </select>
+              </div>
+
+              <label class="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none shadow-2xs">
+                <input type="checkbox" id="cumulative-enabled-toggle" checked onchange="onCumulativeConfigChange()" class="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+                <span>Ativo</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 4 Mini-Métricas do Fluxo Acumulativo -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Acumulado Anterior</span>
+              <p id="cum-carry-in" class="text-sm sm:text-base font-bold font-display text-slate-800 mt-0.5">R$ 0,00</p>
+              <span class="text-[10px] text-slate-400">Saldo vindo de meses anteriores</span>
+            </div>
+
+            <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Resultado do Mês</span>
+              <p id="cum-month-own" class="text-sm sm:text-base font-bold font-display text-emerald-600 mt-0.5">R$ 0,00</p>
+              <span class="text-[10px] text-slate-400">Receita própria - Gastos</span>
+            </div>
+
+            <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80" id="cum-used-box">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Entrou na Receita</span>
+              <p id="cum-used-in-income" class="text-sm sm:text-base font-bold font-display text-indigo-600 mt-0.5">R$ 0,00</p>
+              <span id="cum-used-hint" class="text-[10px] text-slate-400">Usado apenas se gasto &gt; receita</span>
+            </div>
+
+            <div class="bg-emerald-600 text-white rounded-xl p-3 shadow-sm shadow-emerald-600/20">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-emerald-100 block">Acumulado Final</span>
+              <p id="cum-carry-out" class="text-sm sm:text-base font-extrabold font-display text-white mt-0.5">R$ 0,00</p>
+              <span class="text-[10px] text-emerald-100">Disponível para o próximo mês</span>
             </div>
           </div>
         </div>
@@ -595,6 +928,7 @@
             <div>
               <select id="filter-category" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
                 <option value="all">Todas as Categorias</option>
+                <option value="Reserva de Emergência">🛡️ Reserva de Emergência</option>
                 <option value="Cartão de Crédito">💳 Cartão de Crédito</option>
                 <option value="Fastfood / Delivery">🍔 Fastfood / Delivery</option>
                 <option value="Compras da Casa">🏠 Compras da Casa</option>
@@ -1122,10 +1456,16 @@
 
           <!-- Botões de Cenário & Efetivação -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-            <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-              <input type="checkbox" id="sim-estimate-empty-months" checked onchange="renderSimulationResults()" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
-              <span>Estimar meses futuros ainda sem receitas cadastradas com base no último mês preenchido</span>
-            </label>
+            <div class="flex flex-col gap-1.5">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                <input type="checkbox" id="sim-use-cumulative" checked onchange="renderSimulationResults()" class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+                <span>Considerar <strong>Saldo Livre Acumulado</strong> dos meses anteriores (entra na receita se gasto &gt; receita)</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                <input type="checkbox" id="sim-estimate-empty-months" checked onchange="renderSimulationResults()" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                <span>Estimar meses futuros ainda sem receitas cadastradas com base no último mês preenchido</span>
+              </label>
+            </div>
 
             <div class="flex items-center gap-2 flex-wrap justify-end">
               <button type="button" onclick="addSimulationItem()" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs active:scale-95 transition flex items-center gap-1.5">
@@ -1217,8 +1557,8 @@
                     <th class="py-3 px-4">Parcela(s) Simulada(s)</th>
                     <th class="py-3 px-4 text-right" id="sim-col-target-header">Cartão (Atual → Final)</th>
                     <th class="py-3 px-4 text-right">Total Cartões (Final)</th>
-                    <th class="py-3 px-4 text-right">Saldo Livre Atual</th>
-                    <th class="py-3 px-4 text-right">Saldo Livre Final</th>
+                    <th class="py-3 px-4 text-right">Saldo do Mês (Final)</th>
+                    <th class="py-3 px-4 text-right">Saldo Acumulado</th>
                   </tr>
                 </thead>
                 <tbody id="sim-months-table-body" class="divide-y divide-slate-100">
@@ -1432,42 +1772,49 @@
     <!-- 3. BOTTOM NAVIGATION (MOBILE-FIRST)        -->
     <!-- ========================================== -->
     <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 nav-bottom-bar shadow-lg">
-      <div class="grid grid-cols-6 h-14">
+      <div class="grid grid-cols-7 h-14">
+        <!-- Tab 0: Reserva de Emergência (Sempre 1ª) -->
+        <button type="button" onclick="switchTab('emergency')" id="nav-mobile-emergency" class="mobile-nav-btn flex flex-col items-center justify-center text-emerald-600 relative">
+          <i class="fa-solid fa-shield-halved text-sm"></i>
+          <span class="text-[9px] font-bold mt-0.5">Reserva</span>
+          <span id="badge-emergency-pending-mobile" class="hidden absolute top-1.5 right-2 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        </button>
+
         <!-- Tab 1: Dashboard -->
         <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600">
-          <i class="fa-solid fa-chart-pie text-base"></i>
-          <span class="text-[10px] font-semibold mt-0.5">Visão</span>
+          <i class="fa-solid fa-chart-pie text-sm"></i>
+          <span class="text-[9px] font-semibold mt-0.5">Visão</span>
         </button>
 
         <!-- Tab 2: Extrato -->
         <button type="button" onclick="switchTab('transactions')" id="nav-mobile-transactions" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-list-check text-base"></i>
-          <span class="text-[10px] font-medium mt-0.5">Extrato</span>
+          <i class="fa-solid fa-list-check text-sm"></i>
+          <span class="text-[9px] font-medium mt-0.5">Extrato</span>
         </button>
 
         <!-- Tab: Contas / Pagamentos -->
         <button type="button" onclick="switchTab('payments')" id="nav-mobile-payments" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative">
-          <i class="fa-solid fa-calendar-check text-base"></i>
-          <span class="text-[10px] font-medium mt-0.5">Contas</span>
-          <span id="badge-pending-payments-mobile" class="hidden absolute top-1.5 right-3 w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <i class="fa-solid fa-calendar-check text-sm"></i>
+          <span class="text-[9px] font-medium mt-0.5">Contas</span>
+          <span id="badge-pending-payments-mobile" class="hidden absolute top-1.5 right-2 w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
         </button>
 
         <!-- Tab 3: Cartões -->
         <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-credit-card text-base"></i>
-          <span class="text-[10px] font-medium mt-0.5">Cartões</span>
+          <i class="fa-solid fa-credit-card text-sm"></i>
+          <span class="text-[9px] font-medium mt-0.5">Cartões</span>
         </button>
 
         <!-- Tab 4: Terceiros -->
         <button type="button" onclick="switchTab('thirdparty')" id="nav-mobile-thirdparty" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-handshake text-base"></i>
-          <span class="text-[10px] font-medium mt-0.5">Terceiros</span>
+          <i class="fa-solid fa-handshake text-sm"></i>
+          <span class="text-[9px] font-medium mt-0.5">Terc.</span>
         </button>
 
         <!-- Tab 5: Ajustes -->
         <button type="button" onclick="switchTab('settings')" id="nav-mobile-settings" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-gear text-base"></i>
-          <span class="text-[10px] font-medium mt-0.5">Ajustes</span>
+          <i class="fa-solid fa-gear text-sm"></i>
+          <span class="text-[9px] font-medium mt-0.5">Ajustes</span>
         </button>
       </div>
     </nav>
@@ -1623,6 +1970,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Categoria</label>
             <select id="tx-categoria" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="Reserva de Emergência">🛡️ Reserva de Emergência</option>
               <option value="Cartão de Crédito">💳 Cartão de Crédito</option>
               <option value="Fastfood / Delivery">🍔 Fastfood / Delivery</option>
               <option value="Compras da Casa">🏠 Compras da Casa</option>
@@ -1881,6 +2229,7 @@
               <div>
                 <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Categoria</label>
                 <select id="card-installments-cat" class="w-full py-1.5 px-2 text-xs bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="Reserva de Emergência">🛡️ Reserva de Emergência</option>
                   <option value="Cartão de Crédito">Cartão de Crédito</option>
                   <option value="Fastfood / Delivery">Fastfood / Delivery</option>
                   <option value="Compras da Casa">Compras da Casa</option>
@@ -2081,6 +2430,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Categoria</label>
             <select id="card-purchase-cat" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="Reserva de Emergência">🛡️ Reserva de Emergência</option>
               <option value="Fastfood / Delivery" selected>🍔 Fastfood / Delivery</option>
               <option value="Compras da Casa">🏠 Compras da Casa</option>
               <option value="Compras Pessoais">👤 Compras Pessoais</option>
@@ -2368,6 +2718,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Categoria</label>
             <select id="rec-bill-cat" class="w-full text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="Reserva de Emergência">🛡️ Reserva de Emergência</option>
               <option value="Moradia">Moradia</option>
               <option value="Contas de Consumo">Contas de Consumo</option>
               <option value="Cartão de Crédito">Cartão de Crédito</option>
@@ -2740,6 +3091,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
