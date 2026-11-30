@@ -5035,12 +5035,169 @@ const DEFAULT_DATABASE = {
   ]
 };
 
+// Contas e Pagamentos Recorrentes Padrão do Casal
+const DEFAULT_RECURRING_BILLS = [
+  {
+    id: 'rec_aluguel',
+    descricao: 'Aluguel do Apartamento',
+    diaVencimento: 10,
+    valor: 968.08,
+    categoria: 'Moradia',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_condominio',
+    descricao: 'Condomínio Residencial',
+    diaVencimento: 10,
+    valor: 570.00,
+    categoria: 'Moradia',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_enel',
+    descricao: 'Enel Energia Elétrica',
+    diaVencimento: 12,
+    valor: 280.00,
+    categoria: 'Contas de Consumo',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_sabesp',
+    descricao: 'Sabesp Água',
+    diaVencimento: 14,
+    valor: 90.00,
+    categoria: 'Contas de Consumo',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_claro',
+    descricao: 'Claro Celular / Fibra Óptica',
+    diaVencimento: 15,
+    valor: 350.00,
+    categoria: 'Contas de Consumo',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_sueli',
+    descricao: 'Sueli (Diarista / Faxina)',
+    diaVencimento: 18,
+    valor: 42.00,
+    categoria: 'Moradia',
+    responsavel: 'Casa',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_das_mei',
+    descricao: 'DAS MEI Victor',
+    diaVencimento: 20,
+    valor: 97.60,
+    categoria: 'Contas de Consumo',
+    responsavel: 'Victor',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_racao_gatos',
+    descricao: 'Ração dos 5 Gatos (Pacotão Atacado)',
+    diaVencimento: 5,
+    valor: 120.00,
+    categoria: 'Pets / Gatos',
+    responsavel: 'Gatos',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_areia_gatos',
+    descricao: 'Areia Higiênica dos Gatos',
+    diaVencimento: 10,
+    valor: 60.00,
+    categoria: 'Pets / Gatos',
+    responsavel: 'Gatos',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_fat_mp',
+    descricao: 'Fatura Mercado Pago (Victor)',
+    diaVencimento: 10,
+    valor: 646.19,
+    categoria: 'Outros',
+    responsavel: 'Victor',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_fat_san',
+    descricao: 'Fatura Cartão Santander (Victor)',
+    diaVencimento: 15,
+    valor: 450.00,
+    categoria: 'Outros',
+    responsavel: 'Victor',
+    formaPagamento: 'pix',
+    ativo: true
+  },
+  {
+    id: 'rec_fat_pan',
+    descricao: 'Fatura Cartão Pan / BMG (Rafaela)',
+    diaVencimento: 15,
+    valor: 350.00,
+    categoria: 'Outros',
+    responsavel: 'Rafaela',
+    formaPagamento: 'pix',
+    ativo: true
+  }
+];
+
+/**
+ * Calcula o mês operacional padrão da aplicação.
+ * REGRA DO CASAL: A partir do dia 27, o ciclo financeiro avança automaticamente para o mês seguinte!
+ */
+function getOperationalMonth() {
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1; // 1 a 12
+  const day = now.getDate();
+
+  // A partir do dia 27, o ciclo financeiro avança para o mês seguinte!
+  if (day >= 27) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+
+  const padMonth = String(month).padStart(2, '0');
+  const targetId = `${year}-${padMonth}`;
+
+  const found = MONTHS_LIST.find((m) => m.id === targetId);
+  if (found) {
+    return targetId;
+  }
+  if (targetId > MONTHS_LIST[MONTHS_LIST.length - 1].id) {
+    return MONTHS_LIST[MONTHS_LIST.length - 1].id;
+  }
+  return MONTHS_LIST[0].id;
+}
+
 // Variáveis de Estado da Aplicação
 let dbState = null;
-let currentMonth = '2026-11';
+let currentMonth = getOperationalMonth();
 let currentUser = 'Victor';
 let enteredPin = '';
 let currentTab = 'dashboard';
+let currentPaymentsFilter = 'all';
 let categoryChartInstance = null;
 let firestoreDb = null;
 let firestoreUnsubscribe = null;
@@ -5113,6 +5270,7 @@ function loadLocalDatabase() {
         if (!dbState.cards) dbState.cards = DEFAULT_DATABASE.cards;
         if (!dbState.transactions) dbState.transactions = DEFAULT_DATABASE.transactions;
         if (!dbState.pin) dbState.pin = DEFAULT_DATABASE.pin;
+        if (!dbState.recurringBills) dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
       }
     } else {
       dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
@@ -5430,7 +5588,7 @@ function switchTab(tabId) {
   currentTab = tabId;
 
   // Abas
-  const tabs = ['dashboard', 'transactions', 'cards', 'thirdparty', 'settings'];
+  const tabs = ['dashboard', 'transactions', 'payments', 'cards', 'thirdparty', 'settings'];
   tabs.forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) {
@@ -5467,6 +5625,8 @@ function switchTab(tabId) {
     renderDashboardTab();
   } else if (tabId === 'transactions') {
     renderTransactionsTab();
+  } else if (tabId === 'payments') {
+    renderPaymentsTab();
   } else if (tabId === 'cards') {
     renderCardsTab();
   } else if (tabId === 'thirdparty') {
@@ -5498,6 +5658,7 @@ function refreshAllUI() {
   updatePaymentMethodDropdowns();
   renderDashboardTab();
   renderTransactionsTab();
+  renderPaymentsTab();
   renderCardsTab();
   renderThirdPartyTab();
   refreshAIChatContext();
@@ -6056,6 +6217,451 @@ function clearTransactionFilters() {
   renderTransactionsTab();
   showToast('Filtros do extrato limpos', 'info');
 }
+
+
+// ============================================================
+// 7.1 ABA: CONTAS & PAGAMENTOS (CHECKLIST MENSAL)
+// ============================================================
+
+window.setPaymentsFilter = function(filter) {
+  currentPaymentsFilter = filter;
+  const buttons = ['all', 'pending', 'paid'];
+  buttons.forEach((b) => {
+    const btn = document.getElementById(`btn-payfilter-${b}`);
+    if (btn) {
+      if (b === filter) {
+        btn.className = 'payfilter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white transition active:scale-95 shadow-xs';
+      } else {
+        btn.className = 'payfilter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition active:scale-95';
+      }
+    }
+  });
+  renderPaymentsTab();
+};
+
+function renderPaymentsTab() {
+  if (!dbState) return;
+  if (!dbState.recurringBills || !Array.isArray(dbState.recurringBills)) {
+    dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
+  }
+
+  const container = document.getElementById('payments-list-container');
+  const emptyState = document.getElementById('payments-empty-state');
+  const monthTitle = document.getElementById('payments-month-title');
+  const progressText = document.getElementById('payments-progress-text');
+  const progressBar = document.getElementById('payments-progress-bar');
+  const kpiTotal = document.getElementById('payments-kpi-total');
+  const kpiPaid = document.getElementById('payments-kpi-paid');
+  const kpiPending = document.getElementById('payments-kpi-pending');
+  const statusPill = document.getElementById('payments-status-pill');
+  const badgeDesktop = document.getElementById('badge-pending-payments-desktop');
+  const badgeMobile = document.getElementById('badge-pending-payments-mobile');
+  const respFilter = document.getElementById('payments-filter-resp')?.value || 'all';
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  if (monthTitle) monthTitle.textContent = monthObj ? monthObj.label : currentMonth;
+
+  // Lançamentos do mês atual
+  const monthTxs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && tx.tipo === 'despesa');
+
+  // Mapeia o status de cada conta fixa para o mês atual
+  const bills = dbState.recurringBills.map((bill) => {
+    // Procura transação correspondente no mês
+    const paidTx = monthTxs.find((tx) => {
+      if (tx.recurringBillId && tx.recurringBillId === bill.id) return true;
+      const bDesc = (bill.descricao || '').toLowerCase();
+      const txDesc = (tx.descricao || '').toLowerCase();
+      if (bDesc.length >= 5 && txDesc.includes(bDesc.slice(0, 7))) return true;
+      return false;
+    });
+
+    const isPaid = !!paidTx;
+    const paidAmount = paidTx ? paidTx.valor : bill.valor;
+    const paidDate = paidTx ? paidTx.data : null;
+
+    return {
+      ...bill,
+      isPaid,
+      paidTx,
+      paidAmount,
+      paidDate
+    };
+  });
+
+  // Cálculos de Totais e Progresso
+  const totalBills = bills.length;
+  const paidCount = bills.filter((b) => b.isPaid).length;
+  const pendingCount = totalBills - paidCount;
+  const percent = totalBills > 0 ? Math.round((paidCount / totalBills) * 100) : 0;
+
+  const totalForeseen = bills.reduce((acc, b) => acc + (b.isPaid ? b.paidAmount : b.valor), 0);
+  const totalPaid = bills.filter((b) => b.isPaid).reduce((acc, b) => acc + b.paidAmount, 0);
+  const totalPending = bills.filter((b) => !b.isPaid).reduce((acc, b) => acc + b.valor, 0);
+
+  if (progressText) progressText.textContent = `${paidCount} de ${totalBills} contas pagas (${percent}%)`;
+  if (progressBar) progressBar.style.width = `${percent}%`;
+  if (kpiTotal) kpiTotal.textContent = formatBRL(totalForeseen);
+  if (kpiPaid) kpiPaid.textContent = formatBRL(totalPaid);
+  if (kpiPending) kpiPending.textContent = formatBRL(totalPending);
+
+  if (statusPill) {
+    if (pendingCount === 0 && totalBills > 0) {
+      statusPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Todas as contas pagas! 🎉';
+      statusPill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 flex items-center gap-1.5 border border-emerald-400/30';
+    } else {
+      statusPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> ${pendingCount} pendente(s)`;
+      statusPill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 flex items-center gap-1.5 border border-amber-400/30';
+    }
+  }
+
+  // Badges de pendência no menu de navegação
+  if (badgeDesktop) {
+    if (pendingCount > 0) {
+      badgeDesktop.textContent = pendingCount;
+      badgeDesktop.classList.remove('hidden');
+    } else {
+      badgeDesktop.classList.add('hidden');
+    }
+  }
+  if (badgeMobile) {
+    if (pendingCount > 0) {
+      badgeMobile.classList.remove('hidden');
+    } else {
+      badgeMobile.classList.add('hidden');
+    }
+  }
+
+  if (!container) return;
+
+  // Aplica filtros de exibição
+  let filteredBills = bills;
+  if (currentPaymentsFilter === 'pending') {
+    filteredBills = filteredBills.filter((b) => !b.isPaid);
+  } else if (currentPaymentsFilter === 'paid') {
+    filteredBills = filteredBills.filter((b) => b.isPaid);
+  }
+
+  if (respFilter !== 'all') {
+    filteredBills = filteredBills.filter((b) => b.responsavel === respFilter);
+  }
+
+  // Ordena por dia de vencimento
+  filteredBills.sort((a, b) => (a.diaVencimento || 0) - (b.diaVencimento || 0));
+
+  if (filteredBills.length === 0) {
+    container.innerHTML = '';
+    if (emptyState) emptyState.classList.remove('hidden');
+    return;
+  }
+
+  if (emptyState) emptyState.classList.add('hidden');
+
+  const today = new Date();
+  const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const isViewingThisMonth = currentMonth === currentYearMonth;
+  const todayDate = today.getDate();
+
+  let html = '';
+  filteredBills.forEach((b) => {
+    // Status visual de vencimento
+    let dueBadge = '';
+    if (b.isPaid) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800"><i class="fa-solid fa-check"></i> Pago</span>`;
+    } else if (isViewingThisMonth) {
+      if (todayDate > b.diaVencimento) {
+        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800"><i class="fa-solid fa-triangle-exclamation"></i> Venceu dia ${b.diaVencimento}</span>`;
+      } else if (todayDate === b.diaVencimento) {
+        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 animate-pulse"><i class="fa-solid fa-bell"></i> Vence Hoje (dia ${b.diaVencimento})</span>`;
+      } else {
+        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">Vence dia ${b.diaVencimento}</span>`;
+      }
+    } else {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">Vence dia ${b.diaVencimento}</span>`;
+    }
+
+    // Ícone da categoria
+    let catIcon = 'fa-file-invoice-dollar';
+    let catColor = 'bg-indigo-50 text-indigo-600';
+    if (b.categoria === 'Moradia') {
+      catIcon = 'fa-house';
+      catColor = 'bg-blue-50 text-blue-600';
+    } else if (b.categoria === 'Contas de Consumo') {
+      catIcon = 'fa-bolt';
+      catColor = 'bg-amber-50 text-amber-600';
+    } else if (b.categoria === 'Pets / Gatos') {
+      catIcon = 'fa-cat';
+      catColor = 'bg-purple-50 text-purple-600';
+    } else if (b.categoria === 'Lazer') {
+      catIcon = 'fa-gamepad';
+      catColor = 'bg-pink-50 text-pink-600';
+    } else if (b.categoria === 'Saúde') {
+      catIcon = 'fa-heart-pulse';
+      catColor = 'bg-rose-50 text-rose-600';
+    }
+
+    // Badge do responsável
+    let respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">${b.responsavel || 'Casa'}</span>`;
+    if (b.responsavel === 'Victor') {
+      respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/50">Victor</span>`;
+    } else if (b.responsavel === 'Rafaela') {
+      respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200/50">Rafaela</span>`;
+    } else if (b.responsavel === 'Gatos') {
+      respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/50">Gatos 🐾</span>`;
+    }
+
+    // Botão de ação (Validar vs Pago)
+    let actionHtml = '';
+    if (b.isPaid) {
+      actionHtml = `
+        <div class="flex items-center gap-2">
+          <div class="text-right">
+            <span class="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-xl inline-flex items-center gap-1.5 shadow-2xs">
+              <i class="fa-solid fa-circle-check text-emerald-600"></i> No Extrato
+            </span>
+            <p class="text-[10px] text-slate-400 mt-0.5">${b.paidDate ? formatDateBr(b.paidDate) : ''}</p>
+          </div>
+          <button type="button" onclick="undoBillPayment('${b.id}', '${b.paidTx ? b.paidTx.id : ''}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center shrink-0" title="Desfazer validação e remover do extrato">
+            <i class="fa-solid fa-rotate-left text-xs"></i>
+          </button>
+        </div>
+      `;
+    } else {
+      actionHtml = `
+        <button type="button" onclick="openConfirmBillPaymentModal('${b.id}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-check"></i>
+          <span>Validar Pagamento</span>
+        </button>
+      `;
+    }
+
+    html += `
+      <div class="p-3.5 sm:p-4 bg-white rounded-2xl border ${b.isPaid ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200'} shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-indigo-200 transition">
+        <div class="flex items-start gap-3 min-w-0 flex-1">
+          <div class="w-10 h-10 rounded-2xl ${catColor} flex items-center justify-center shrink-0 mt-0.5 text-sm shadow-inner">
+            <i class="fa-solid ${catIcon}"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHTML(b.descricao)}</h4>
+              ${dueBadge}
+              ${respBadge}
+            </div>
+            <div class="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
+              <span>Vencimento: Dia <strong>${b.diaVencimento}</strong></span>
+              <span>•</span>
+              <span>Categoria: ${b.categoria}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between sm:justify-end gap-3.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+          <div class="text-left sm:text-right">
+            <p class="text-[10px] text-slate-400 uppercase font-medium leading-none">${b.isPaid ? 'Valor Pago' : 'Valor Previsto'}</p>
+            <p class="text-base font-extrabold ${b.isPaid ? 'text-emerald-700' : 'text-slate-900'} mt-0.5">
+              ${formatBRL(b.isPaid ? b.paidAmount : b.valor)}
+            </p>
+          </div>
+          ${actionHtml}
+        </div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = html;
+}
+
+/**
+ * Abre o modal para validar e confirmar o pagamento de uma conta
+ */
+window.openConfirmBillPaymentModal = function(billId) {
+  if (!dbState || !dbState.recurringBills) return;
+  const bill = dbState.recurringBills.find((b) => b.id === billId);
+  if (!bill) return;
+
+  const modal = document.getElementById('modal-validate-payment');
+  const idInput = document.getElementById('val-bill-id');
+  const descInput = document.getElementById('val-bill-desc');
+  const amountInput = document.getElementById('val-bill-amount');
+  const dateInput = document.getElementById('val-bill-date');
+  const methodSelect = document.getElementById('val-bill-payment-method');
+  const respSelect = document.getElementById('val-bill-resp');
+  const monthLabel = document.getElementById('val-bill-month-label');
+
+  if (idInput) idInput.value = bill.id;
+  if (descInput) descInput.value = bill.descricao;
+  if (amountInput) amountInput.value = bill.valor;
+  if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+  if (methodSelect) methodSelect.value = bill.formaPagamento || 'pix';
+  if (respSelect) respSelect.value = bill.responsavel || 'Casa';
+
+  const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  if (monthLabel) monthLabel.textContent = mObj ? mObj.label : currentMonth;
+
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeValidatePaymentModal = function() {
+  const modal = document.getElementById('modal-validate-payment');
+  if (modal) modal.classList.add('hidden');
+};
+
+/**
+ * Confirma o pagamento e insere a despesa automaticamente no extrato do mês
+ */
+window.handleConfirmValidatePayment = function(e) {
+  e.preventDefault();
+
+  const billId = document.getElementById('val-bill-id').value;
+  const valor = parseFloat(document.getElementById('val-bill-amount').value);
+  const data = document.getElementById('val-bill-date').value;
+  const formaPagamento = document.getElementById('val-bill-payment-method').value;
+  const responsavel = document.getElementById('val-bill-resp').value;
+
+  if (!billId || isNaN(valor) || valor <= 0) {
+    showToast('Informe um valor de pagamento válido!', 'warning');
+    return;
+  }
+
+  const bill = (dbState.recurringBills || []).find((b) => b.id === billId);
+  const descricao = bill ? bill.descricao : 'Pagamento de Conta';
+  const categoria = bill ? bill.categoria : 'Contas de Consumo';
+
+  // Cria a transação no extrato
+  const newTx = {
+    id: 'tx_pay_' + Date.now(),
+    tipo: 'despesa',
+    valor: valor,
+    mes: currentMonth,
+    data: data,
+    descricao: descricao,
+    categoria: categoria,
+    responsavel: responsavel,
+    formaPagamento: formaPagamento,
+    lancadoPor: currentUser,
+    recurringBillId: billId,
+    parcelasTotal: 1,
+    parcelaAtual: 1
+  };
+
+  dbState.transactions.push(newTx);
+  saveDatabase(currentUser);
+  closeValidatePaymentModal();
+
+  showToast(`Pagamento de "${descricao}" validado e adicionado ao Extrato! 🎉`, 'success');
+};
+
+/**
+ * Desfaz a validação de pagamento e remove o registro do extrato
+ */
+window.undoBillPayment = function(billId, txId) {
+  if (!confirm('Deseja desfazer a validação deste pagamento e remover o lançamento do Extrato?')) {
+    return;
+  }
+
+  if (txId) {
+    dbState.transactions = dbState.transactions.filter((t) => t.id !== txId);
+  } else {
+    // Procura por recurringBillId no mês atual
+    const idx = dbState.transactions.findIndex((t) => t.mes === currentMonth && t.recurringBillId === billId);
+    if (idx >= 0) {
+      dbState.transactions.splice(idx, 1);
+    }
+  }
+
+  saveDatabase(currentUser);
+  showToast('Pagamento desfeito e removido do extrato.', 'info');
+};
+
+/**
+ * Gestão de Contas Recorrentes (Nova Conta Fixa)
+ */
+window.openRecurringBillModal = function(billIdToEdit = null) {
+  const modal = document.getElementById('modal-recurring-bill');
+  const title = document.getElementById('recurring-modal-title');
+  const idInput = document.getElementById('rec-bill-id');
+  const descInput = document.getElementById('rec-bill-desc');
+  const dayInput = document.getElementById('rec-bill-day');
+  const amountInput = document.getElementById('rec-bill-amount');
+  const catSelect = document.getElementById('rec-bill-cat');
+  const respSelect = document.getElementById('rec-bill-resp');
+
+  if (billIdToEdit) {
+    const bill = (dbState.recurringBills || []).find((b) => b.id === billIdToEdit);
+    if (bill) {
+      if (title) title.textContent = 'Editar Conta Recorrente';
+      if (idInput) idInput.value = bill.id;
+      if (descInput) descInput.value = bill.descricao;
+      if (dayInput) dayInput.value = bill.diaVencimento;
+      if (amountInput) amountInput.value = bill.valor;
+      if (catSelect) catSelect.value = bill.categoria;
+      if (respSelect) respSelect.value = bill.responsavel;
+    }
+  } else {
+    if (title) title.textContent = 'Nova Conta Recorrente';
+    if (idInput) idInput.value = '';
+    if (descInput) descInput.value = '';
+    if (dayInput) dayInput.value = 10;
+    if (amountInput) amountInput.value = '';
+    if (catSelect) catSelect.value = 'Moradia';
+    if (respSelect) respSelect.value = 'Casa';
+  }
+
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeRecurringBillModal = function() {
+  const modal = document.getElementById('modal-recurring-bill');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.handleSaveRecurringBill = function(e) {
+  e.preventDefault();
+
+  const id = document.getElementById('rec-bill-id').value;
+  const descricao = document.getElementById('rec-bill-desc').value.trim();
+  const diaVencimento = parseInt(document.getElementById('rec-bill-day').value || '10', 10);
+  const valor = parseFloat(document.getElementById('rec-bill-amount').value);
+  const categoria = document.getElementById('rec-bill-cat').value;
+  const responsavel = document.getElementById('rec-bill-resp').value;
+
+  if (!descricao || isNaN(valor) || valor <= 0) {
+    showToast('Preencha os dados da conta corretamente!', 'warning');
+    return;
+  }
+
+  if (!dbState.recurringBills) dbState.recurringBills = [];
+
+  if (id) {
+    const idx = dbState.recurringBills.findIndex((b) => b.id === id);
+    if (idx >= 0) {
+      dbState.recurringBills[idx] = {
+        ...dbState.recurringBills[idx],
+        descricao,
+        diaVencimento,
+        valor,
+        categoria,
+        responsavel
+      };
+      showToast('Conta recorrente atualizada!', 'success');
+    }
+  } else {
+    const newBill = {
+      id: 'rec_' + Date.now(),
+      descricao,
+      diaVencimento,
+      valor,
+      categoria,
+      responsavel,
+      formaPagamento: 'pix',
+      ativo: true
+    };
+    dbState.recurringBills.push(newBill);
+    showToast('Nova conta recorrente cadastrada!', 'success');
+  }
+
+  saveDatabase(currentUser);
+  closeRecurringBillModal();
+};
 
 
 // ============================================================
@@ -7686,6 +8292,10 @@ window.executeMiaAction = function(action, data) {
       switchTab('transactions');
       const sec = document.getElementById('tab-transactions');
       if (sec) sec.scrollIntoView({ behavior: 'smooth' });
+    } else if (action === 'openPayments') {
+      switchTab('payments');
+      const sec = document.getElementById('tab-payments');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth' });
     } else if (action === 'openCards') {
       switchTab('cards');
       const sec = document.getElementById('tab-cards');
@@ -8003,10 +8613,30 @@ Veja as formas práticas de fazer isso comigo e pelo aplicativo:
   Eu detecto os valores e preparo o formulário pronto com 1 clique!
 * **2. Formulário Rápido de Lançamento:** Você pode abrir o modal de novo lançamento a qualquer momento pelo botão abaixo.
 * **3. Extrato & Edição:** Na aba **Extrato**, você encontra todos os lançamentos do mês, podendo **editar valores, filtrar por responsável (Victor, Rafaela ou Gatos) e excluir** qualquer item.
-* **4. Faturas de Cartões:** Na aba **Cartões & Dívidas**, você pode alterar faturas manuais e parcelamentos mês a mês.
+* **4. Checklist de Pagamentos:** Na aba **Contas & Pagamentos**, você pode validar boletos e contas pagas com 1 clique para entrarem direto no Extrato!
+* **5. Faturas de Cartões:** Na aba **Cartões & Dívidas**, você pode alterar faturas manuais e parcelamentos mês a mês.
 
 Escolha uma ação rápida abaixo para começar:
-[action:openModal|➕ Novo Lançamento] [action:openExtrato|📋 Ir para Extrato] [action:openCards|💳 Ajustar Cartões]
+[action:openPayments|📋 Checklist de Contas] [action:openModal|➕ Novo Lançamento] [action:openExtrato|📋 Ir para Extrato]
+    `;
+  } else if (query.includes('pagamento') || query.includes('pagamentos') || query.includes('pagar') || query.includes('pendente') || query.includes('pendentes') || query.includes('boleto') || query.includes('boletos') || query.includes('checklist')) {
+    const recBills = (dbState && dbState.recurringBills) || DEFAULT_RECURRING_BILLS;
+    const monthTxs = (dbState && dbState.transactions) ? dbState.transactions.filter((tx) => tx.mes === currentMonth && tx.tipo === 'despesa') : [];
+    const pendingBills = recBills.filter((b) => {
+      return !monthTxs.some((tx) => (tx.recurringBillId && tx.recurringBillId === b.id) || (tx.descricao && tx.descricao.toLowerCase().includes(b.descricao.toLowerCase().slice(0, 7))));
+    });
+    const pendingTotal = pendingBills.reduce((acc, b) => acc + (b.valor || 0), 0);
+    const pendingListStr = pendingBills.slice(0, 4).map((b) => `&bull; **${escapeHTML(b.descricao)}**: ${formatBRL(b.valor)} (Vence dia ${b.diaVencimento})`).join('\n') + (pendingBills.length > 4 ? `\n&bull; *...e mais ${pendingBills.length - 4} conta(s).*` : '');
+
+    content = `
+Aqui está o status do **Checklist de Pagamentos** para **${ctx.monthLabel}**:
+
+* **Contas Pendentes:** ${pendingBills.length > 0 ? `Vocês têm **${pendingBills.length} conta(s)** a pagar (totalizando **${formatBRL(pendingTotal)}**):` : '**Parabéns! Todas as contas do mês já foram validadas e pagas! 🎉**'}
+${pendingBills.length > 0 ? pendingListStr : ''}
+
+Ao pagar qualquer boleto ou fatura, validem na aba de Contas para que a despesa entre imediatamente no Extrato!
+
+[action:openPayments|📋 Abrir Checklist de Pagamentos] [action:openModal|➕ Novo Lançamento]
     `;
   } else if (query.includes('cofre') || query.includes('dívida') || query.includes('divida') || query.includes('quitar') || query.includes('nubank')) {
     content = `
