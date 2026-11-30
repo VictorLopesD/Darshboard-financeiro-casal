@@ -5218,6 +5218,8 @@ let firestoreDb = null;
 let firestoreUnsubscribe = null;
 let isSyncingToCloud = false;
 let pendingFixedReplicateAction = null;
+let simulationScenario = [];
+let simLastEditedField = 'total';
 
 
 // ============================================================
@@ -5874,7 +5876,7 @@ function switchTab(tabId) {
   currentTab = tabId;
 
   // Abas
-  const tabs = ['dashboard', 'transactions', 'payments', 'cards', 'thirdparty', 'settings'];
+  const tabs = ['dashboard', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
   tabs.forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) {
@@ -5915,6 +5917,8 @@ function switchTab(tabId) {
     renderPaymentsTab();
   } else if (tabId === 'cards') {
     renderCardsTab();
+  } else if (tabId === 'simulator') {
+    renderSimulatorTab();
   } else if (tabId === 'thirdparty') {
     renderThirdPartyTab();
   }
@@ -5946,6 +5950,7 @@ function refreshAllUI() {
   renderTransactionsTab();
   renderPaymentsTab();
   renderCardsTab();
+  renderSimulatorTab();
   renderThirdPartyTab();
   refreshAIChatContext();
 }
@@ -8813,6 +8818,803 @@ window.openOffsetThirdPartyPurchase = function(purchaseTxId) {
     formaPagamento: 'pix',
     status: 'pago'
   });
+};
+
+
+// ============================================================
+// 9.5 ABA: SIMULADOR DE COMPRA (DÉBITO & CRÉDITO PARCELADO)
+// ============================================================
+
+/**
+ * Calcula a projeção completa mês a mês de uma lista de compras simuladas
+ * Retorna: { months, totalSimulated, minSaldoMonth, negativeMonths, cardPeaks, limitWarnings }
+ */
+function computeSimulationProjection(items, estimateEmptyMonths = true) {
+  const validItems = (items || []).filter((it) => it && !isNaN(it.valorTotal) && it.valorTotal > 0);
+  if (validItems.length === 0) {
+    return {
+      months: [],
+      totalSimulated: 0,
+      minSaldoMonth: null,
+      negativeMonths: [],
+      cardPeaks: {},
+      limitWarnings: []
+    };
+  }
+
+  const cards = dbState?.cards || [];
+  const cardById = {};
+  cards.forEach((c) => { cardById[c.id] = c; });
+
+  // Descobre o último mês com lançamentos para servir de base estimada caso a simulação avance além de Dez/2027
+  let fallbackMonthId = null;
+  if (dbState && Array.isArray(dbState.transactions) && dbState.transactions.length > 0) {
+    const populatedMonths = Array.from(new Set(dbState.transactions.map((t) => t.mes).filter(Boolean))).sort();
+    fallbackMonthId = populatedMonths[populatedMonths.length - 1] || null;
+  }
+  const fallbackTotals = fallbackMonthId ? getMonthFinancialTotals(fallbackMonthId) : null;
+
+  // Mapeia parcelas simuladas por mês
+  const monthBuckets = {};
+  let totalSimulated = 0;
+
+  validItems.forEach((item) => {
+    const isCredito = item.modo === 'credito';
+    const qty = Math.max(1, parseInt(item.parcelas, 10) || 1);
+    const total = Math.round(item.valorTotal * 100) / 100;
+    const baseParcel = Math.round((total / qty) * 100) / 100;
+    const startMonth = item.startMonth || currentMonth;
+    totalSimulated += total;
+
+    for (let i = 0; i < qty; i++) {
+      const mId = getNextMonthString(startMonth, i);
+      const isLast = i === qty - 1;
+      const parcelVal = isLast
+        ? Math.round((total - baseParcel * (qty - 1)) * 100) / 100
+        : baseParcel;
+
+      if (!monthBuckets[mId]) {
+        monthBuckets[mId] = {
+          monthId: mId,
+          installments: [],
+          simCreditTotal: 0,
+          simDebitTotal: 0,
+          simByCard: {}
+        };
+      }
+
+      monthBuckets[mId].installments.push({
+        itemId: item.id,
+        descricao: item.descricao || (isCredito ? 'Compra no Cartão' : 'Compra no Débito/Pix'),
+        modo: item.modo,
+        cardId: isCredito ? item.cardId : null,
+        cardName: isCredito ? (cardById[item.cardId]?.nome || 'Cartão') : 'Débito / Pix',
+        parcelaAtual: i + 1,
+        parcelasTotal: qty,
+        valor: parcelVal
+      });
+
+      if (isCredito) {
+        monthBuckets[mId].simCreditTotal = Math.round((monthBuckets[mId].simCreditTotal + parcelVal) * 100) / 100;
+        if (item.cardId) {
+          monthBuckets[mId].simByCard[item.cardId] = Math.round(((monthBuckets[mId].simByCard[item.cardId] || 0) + parcelVal) * 100) / 100;
+        }
+      } else {
+        monthBuckets[mId].simDebitTotal = Math.round((monthBuckets[mId].simDebitTotal + parcelVal) * 100) / 100;
+      }
+    }
+  });
+
+  const sortedMonthIds = Object.keys(monthBuckets).sort();
+  const months = [];
+  const cardPeaks = {};
+  const limitWarnings = [];
+  const negativeMonths = [];
+  let minSaldoMonth = null;
+
+  sortedMonthIds.forEach((mId) => {
+    const bucket = monthBuckets[mId];
+    const mObj = getMonthById(mId);
+    const actualTotals = getMonthFinancialTotals(mId);
+    const hasRealData = actualTotals.monthTxs.length > 0;
+    const isEstimated = !hasRealData && estimateEmptyMonths && !!fallbackTotals;
+
+    const receitaBase = isEstimated ? fallbackTotals.receitaLiquidaReal : actualTotals.receitaLiquidaReal;
+    const contasFixasBase = isEstimated ? fallbackTotals.contasFixasVariaveis : actualTotals.contasFixasVariaveis;
+    const cartoesAtivosBase = hasRealData ? actualTotals.cartoesAtivosMes : 0;
+    const saldoLivreAtual = Math.round((receitaBase - contasFixasBase - cartoesAtivosBase) * 100) / 100;
+
+    // Calcula fatura atual -> final de cada cartão afetado nesse mês
+    const cardsBreakdown = {};
+    Object.keys(bucket.simByCard).forEach((cId) => {
+      const card = cardById[cId];
+      const baseNet = getCardNetSummary(cId, mId).net;
+      const added = bucket.simByCard[cId];
+      const finalVal = Math.round((baseNet + added) * 100) / 100;
+      const limite = card ? (parseFloat(card.limite) || 0) : 0;
+      const exceedsLimit = limite > 0 && finalVal > limite;
+
+      cardsBreakdown[cId] = {
+        cardId: cId,
+        cardName: card ? card.nome : 'Cartão',
+        cardColor: card ? (card.cor || '#6366f1') : '#6366f1',
+        limite,
+        base: baseNet,
+        added,
+        final: finalVal,
+        exceedsLimit
+      };
+
+      if (!cardPeaks[cId] || finalVal > cardPeaks[cId].final) {
+        cardPeaks[cId] = { ...cardsBreakdown[cId], monthId: mId, monthShort: mObj ? mObj.short : mId };
+      }
+      if (exceedsLimit) {
+        limitWarnings.push({
+          monthId: mId,
+          monthShort: mObj ? mObj.short : mId,
+          cardName: card ? card.nome : 'Cartão',
+          final: finalVal,
+          limite
+        });
+      }
+    });
+
+    const simTotalMonth = Math.round((bucket.simCreditTotal + bucket.simDebitTotal) * 100) / 100;
+    const cartoesAtivosFinal = Math.round((cartoesAtivosBase + bucket.simCreditTotal) * 100) / 100;
+    const contasFixasFinal = Math.round((contasFixasBase + bucket.simDebitTotal) * 100) / 100;
+    const saldoLivreFinal = Math.round((receitaBase - contasFixasFinal - cartoesAtivosFinal) * 100) / 100;
+
+    const row = {
+      monthId: mId,
+      monthLabel: mObj ? mObj.label : mId,
+      monthShort: mObj ? mObj.short : mId,
+      isEstimated,
+      installments: bucket.installments,
+      simCreditTotal: bucket.simCreditTotal,
+      simDebitTotal: bucket.simDebitTotal,
+      simTotalMonth,
+      receitaBase,
+      contasFixasBase,
+      contasFixasFinal,
+      cartoesAtivosBase,
+      cartoesAtivosFinal,
+      cardsBreakdown,
+      saldoLivreAtual,
+      saldoLivreFinal
+    };
+
+    months.push(row);
+
+    if (saldoLivreFinal < 0) {
+      negativeMonths.push(row);
+    }
+    if (!minSaldoMonth || saldoLivreFinal < minSaldoMonth.saldoLivreFinal) {
+      minSaldoMonth = row;
+    }
+  });
+
+  return {
+    months,
+    totalSimulated: Math.round(totalSimulated * 100) / 100,
+    minSaldoMonth,
+    negativeMonths,
+    cardPeaks,
+    limitWarnings
+  };
+}
+
+/**
+ * Monta o item atual preenchido no formulário do simulador (se houver valor > 0)
+ */
+function getCurrentSimulatorDraftItem() {
+  const modo = document.querySelector('input[name="sim-modo"]:checked')?.value || 'credito';
+  const desc = document.getElementById('sim-desc')?.value.trim() || '';
+  const cardId = document.getElementById('sim-card')?.value || '';
+  const totalVal = parseDecimalBR(document.getElementById('sim-total')?.value || '');
+  const parcelas = Math.max(1, parseInt(document.getElementById('sim-parcelas')?.value || '1', 10));
+  const startMonth = document.getElementById('sim-start-month')?.value || currentMonth;
+
+  if (isNaN(totalVal) || totalVal <= 0) return null;
+  if (modo === 'credito' && !cardId) return null;
+
+  return {
+    id: 'sim_draft',
+    isDraft: true,
+    modo,
+    descricao: desc || (modo === 'credito' ? 'Compra Simulada (Cartão)' : (parcelas > 1 ? 'Gasto Mensal (Débito/Pix)' : 'Compra Simulada (Débito/Pix)')),
+    cardId: modo === 'credito' ? cardId : null,
+    valorTotal: totalVal,
+    parcelas,
+    valorParcela: Math.round((totalVal / parcelas) * 100) / 100,
+    startMonth
+  };
+}
+
+function renderSimulatorTab() {
+  if (!dbState) return;
+
+  const cardSelect = document.getElementById('sim-card');
+  const monthSelect = document.getElementById('sim-start-month');
+  const dateInput = document.getElementById('sim-purchase-date');
+
+  // Popula cartões ativos (e pausados caso queiram simular) preservando seleção
+  if (cardSelect) {
+    const prevCard = cardSelect.value;
+    const activeCards = (dbState.cards || []).filter((c) => c.status === 'ativo');
+    let html = '';
+    if (activeCards.length > 0) {
+      activeCards.forEach((c) => {
+        const limTxt = c.limite ? ` — Limite ${formatBRL(c.limite)}` : '';
+        html += `<option value="${c.id}">💳 ${escapeHTML(c.nome)} (${escapeHTML(c.titular)})${limTxt}</option>`;
+      });
+    } else {
+      html = `<option value="">Nenhum cartão ativo cadastrado</option>`;
+    }
+    cardSelect.innerHTML = html;
+    if (prevCard && activeCards.some((c) => c.id === prevCard)) {
+      cardSelect.value = prevCard;
+    } else if (activeCards.length > 0) {
+      cardSelect.value = activeCards[0].id;
+    }
+  }
+
+  // Popula meses disponíveis preservando seleção
+  if (monthSelect) {
+    const prevMonth = monthSelect.value;
+    let mHtml = '';
+    MONTHS_LIST.forEach((m) => {
+      mHtml += `<option value="${m.id}">${m.label}</option>`;
+    });
+    monthSelect.innerHTML = mHtml;
+    if (prevMonth && MONTHS_LIST.some((m) => m.id === prevMonth)) {
+      monthSelect.value = prevMonth;
+    } else {
+      monthSelect.value = currentMonth;
+    }
+  }
+
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().split('T')[0];
+  }
+
+  updateSimCardHint();
+  onSimModeChange(true);
+  renderSimulationScenarioList();
+  renderSimulationResults();
+}
+
+function updateSimCardHint() {
+  const cardId = document.getElementById('sim-card')?.value;
+  const hintEl = document.getElementById('sim-card-cycle-hint');
+  if (!hintEl) return;
+
+  const card = (dbState?.cards || []).find((c) => c.id === cardId);
+  if (card && (card.diaFechamento || card.diaVencimento || card.limite)) {
+    const parts = [];
+    if (card.diaFechamento) parts.push(`Fecha dia ${card.diaFechamento}`);
+    if (card.diaVencimento) parts.push(`Vence dia ${card.diaVencimento}`);
+    if (card.limite) parts.push(`Limite: ${formatBRL(card.limite)}`);
+    hintEl.textContent = parts.join(' • ');
+    hintEl.classList.remove('hidden');
+  } else {
+    hintEl.classList.add('hidden');
+  }
+}
+
+window.onSimModeChange = function(skipRender = false) {
+  const modo = document.querySelector('input[name="sim-modo"]:checked')?.value || 'credito';
+  const cardGroup = document.getElementById('sim-card-group');
+  const totalLabel = document.getElementById('sim-total-label');
+  const totalHint = document.getElementById('sim-total-hint');
+  const parcelasLabel = document.getElementById('sim-parcelas-label');
+  const parcelaValLabel = document.getElementById('sim-parcela-val-label');
+  const parcelaValHint = document.getElementById('sim-parcela-val-hint');
+  const startLabel = document.getElementById('sim-start-month-label');
+
+  if (modo === 'debito') {
+    if (cardGroup) cardGroup.classList.add('hidden');
+    if (totalLabel) totalLabel.textContent = 'Valor Total no Período (R$)*';
+    if (totalHint) totalHint.textContent = 'Calculado automaticamente ou digite o total';
+    if (parcelasLabel) parcelasLabel.textContent = 'Quantidade de Meses';
+    if (parcelaValLabel) parcelaValLabel.textContent = 'Valor por Mês (R$)';
+    if (parcelaValHint) parcelaValHint.textContent = 'Ex: psicólogo, academia ou curso mensal';
+    if (startLabel) startLabel.textContent = 'Mês de Início (Débito/Pix)';
+  } else {
+    if (cardGroup) cardGroup.classList.remove('hidden');
+    if (totalLabel) totalLabel.textContent = 'Valor Total da Compra (R$)*';
+    if (totalHint) totalHint.textContent = 'Aceita decimais (ex: 1299,90)';
+    if (parcelasLabel) parcelasLabel.textContent = 'Quantidade de Parcelas';
+    if (parcelaValLabel) parcelaValLabel.textContent = 'Valor de Cada Parcela (R$)';
+    if (parcelaValHint) parcelaValHint.textContent = 'Dividido automaticamente (ou digite a parcela)';
+    if (startLabel) startLabel.textContent = 'Mês da 1ª Parcela';
+  }
+
+  if (!skipRender) {
+    renderSimulationResults();
+  }
+};
+
+window.onSimCardOrDateChange = function() {
+  updateSimCardHint();
+  const modo = document.querySelector('input[name="sim-modo"]:checked')?.value || 'credito';
+  const cardId = document.getElementById('sim-card')?.value;
+  const purchaseDate = document.getElementById('sim-purchase-date')?.value;
+  const monthSelect = document.getElementById('sim-start-month');
+  const card = (dbState?.cards || []).find((c) => c.id === cardId);
+
+  if (modo === 'credito' && card && card.diaFechamento && purchaseDate && purchaseDate.includes('-')) {
+    const [pYear, pMonth, pDayStr] = purchaseDate.split('-');
+    const pDay = parseInt(pDayStr, 10);
+    const baseMonth = `${pYear}-${pMonth}`;
+    const suggested = pDay >= card.diaFechamento ? getNextMonthString(baseMonth, 1) : baseMonth;
+    if (monthSelect && Array.from(monthSelect.options).some((o) => o.value === suggested)) {
+      monthSelect.value = suggested;
+    }
+  } else if (modo === 'debito' && purchaseDate && purchaseDate.includes('-')) {
+    const [pYear, pMonth] = purchaseDate.split('-');
+    const baseMonth = `${pYear}-${pMonth}`;
+    if (monthSelect && Array.from(monthSelect.options).some((o) => o.value === baseMonth)) {
+      monthSelect.value = baseMonth;
+    }
+  }
+
+  renderSimulationResults();
+};
+
+window.onSimTotalInput = function() {
+  simLastEditedField = 'total';
+  const totalVal = parseDecimalBR(document.getElementById('sim-total')?.value || '');
+  const qty = Math.max(1, parseInt(document.getElementById('sim-parcelas')?.value || '1', 10));
+  const partInput = document.getElementById('sim-parcela-val');
+
+  if (partInput) {
+    if (!isNaN(totalVal) && totalVal > 0) {
+      partInput.value = formatInputDecimalBR(totalVal / qty);
+    } else {
+      partInput.value = '';
+    }
+  }
+  renderSimulationResults();
+};
+
+window.onSimInstallmentsChange = function() {
+  const totalInput = document.getElementById('sim-total');
+  const partInput = document.getElementById('sim-parcela-val');
+  const qty = Math.max(1, parseInt(document.getElementById('sim-parcelas')?.value || '1', 10));
+  const totalVal = parseDecimalBR(totalInput?.value || '');
+  const partVal = parseDecimalBR(partInput?.value || '');
+
+  if (simLastEditedField === 'parcela' && !isNaN(partVal) && partVal > 0) {
+    if (totalInput) totalInput.value = formatInputDecimalBR(partVal * qty);
+  } else if (!isNaN(totalVal) && totalVal > 0) {
+    if (partInput) partInput.value = formatInputDecimalBR(totalVal / qty);
+  } else if (!isNaN(partVal) && partVal > 0 && totalInput) {
+    totalInput.value = formatInputDecimalBR(partVal * qty);
+  }
+  renderSimulationResults();
+};
+
+window.onSimInstallmentValInput = function() {
+  simLastEditedField = 'parcela';
+  const partVal = parseDecimalBR(document.getElementById('sim-parcela-val')?.value || '');
+  const qty = Math.max(1, parseInt(document.getElementById('sim-parcelas')?.value || '1', 10));
+  const totalInput = document.getElementById('sim-total');
+
+  if (totalInput) {
+    if (!isNaN(partVal) && partVal > 0) {
+      totalInput.value = formatInputDecimalBR(partVal * qty);
+    } else {
+      totalInput.value = '';
+    }
+  }
+  renderSimulationResults();
+};
+
+window.addSimulationItem = function() {
+  const draft = getCurrentSimulatorDraftItem();
+  if (!draft) {
+    showToast('Informe um valor válido antes de empilhar a compra no cenário!', 'warning');
+    return;
+  }
+
+  simulationScenario.push({
+    ...draft,
+    id: 'sim_' + Date.now(),
+    isDraft: false
+  });
+
+  // Limpa campos de texto/valor para digitar a próxima compra hipotética
+  const descEl = document.getElementById('sim-desc');
+  const totalEl = document.getElementById('sim-total');
+  const partEl = document.getElementById('sim-parcela-val');
+  if (descEl) descEl.value = '';
+  if (totalEl) totalEl.value = '';
+  if (partEl) partEl.value = '';
+
+  renderSimulationScenarioList();
+  renderSimulationResults();
+  showToast(`"${draft.descricao}" adicionada ao cenário de simulação!`, 'info');
+};
+
+window.removeSimulationItem = function(itemId) {
+  simulationScenario = simulationScenario.filter((it) => it.id !== itemId);
+  renderSimulationScenarioList();
+  renderSimulationResults();
+};
+
+window.clearSimulationScenario = function() {
+  simulationScenario = [];
+  renderSimulationScenarioList();
+  renderSimulationResults();
+};
+
+window.clearSimulationAll = function() {
+  simulationScenario = [];
+  const descEl = document.getElementById('sim-desc');
+  const totalEl = document.getElementById('sim-total');
+  const partEl = document.getElementById('sim-parcela-val');
+  if (descEl) descEl.value = '';
+  if (totalEl) totalEl.value = '';
+  if (partEl) partEl.value = '';
+
+  renderSimulationScenarioList();
+  renderSimulationResults();
+  showToast('Simulação limpa!', 'info');
+};
+
+function renderSimulationScenarioList() {
+  const wrapper = document.getElementById('sim-scenario-wrapper');
+  const listEl = document.getElementById('sim-scenario-list');
+  const countEl = document.getElementById('sim-scenario-count');
+  if (!wrapper || !listEl) return;
+
+  if (simulationScenario.length === 0) {
+    wrapper.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const cardMap = {};
+  (dbState?.cards || []).forEach((c) => { cardMap[c.id] = c.nome; });
+
+  wrapper.classList.remove('hidden');
+  if (countEl) countEl.textContent = simulationScenario.length;
+
+  listEl.innerHTML = simulationScenario.map((it) => {
+    const labelPay = it.modo === 'credito'
+      ? `${it.parcelas}x de ${formatBRL(it.valorParcela)} (${escapeHTML(cardMap[it.cardId] || 'Cartão')})`
+      : (it.parcelas > 1
+        ? `${it.parcelas} meses de ${formatBRL(it.valorParcela)} (Débito/Pix)`
+        : `À vista Débito/Pix (${formatBRL(it.valorTotal)})`);
+    return `
+      <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 font-semibold">
+        <span>${it.modo === 'credito' ? '💳' : '💵'} ${escapeHTML(it.descricao)} — <strong>${labelPay}</strong></span>
+        <button type="button" onclick="removeSimulationItem('${it.id}')" class="text-indigo-400 hover:text-rose-600 transition" title="Remover do cenário">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </span>
+    `;
+  }).join('');
+}
+
+window.renderSimulationResults = function() {
+  const emptyEl = document.getElementById('sim-empty-state');
+  const resultsEl = document.getElementById('sim-results-wrapper');
+  const commitBtn = document.getElementById('btn-sim-commit');
+  if (!emptyEl || !resultsEl) return;
+
+  const draft = getCurrentSimulatorDraftItem();
+  const allItems = [...simulationScenario, ...(draft ? [draft] : [])];
+
+  if (allItems.length === 0) {
+    emptyEl.classList.remove('hidden');
+    resultsEl.classList.add('hidden');
+    if (commitBtn) commitBtn.classList.add('hidden');
+    return;
+  }
+
+  emptyEl.classList.add('hidden');
+  resultsEl.classList.remove('hidden');
+  if (commitBtn) commitBtn.classList.remove('hidden');
+
+  const estimateEmpty = document.getElementById('sim-estimate-empty-months')?.checked !== false;
+  const proj = computeSimulationProjection(allItems, estimateEmpty);
+
+  // Banner de Veredito
+  const verdictEl = document.getElementById('sim-verdict-banner');
+  if (verdictEl) {
+    const hasNegative = proj.negativeMonths.length > 0;
+    const limitAlertHtml = proj.limitWarnings.length > 0
+      ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold">
+          <i class="fa-solid fa-credit-card"></i>
+          <span>Atenção: fatura ultrapassa o limite em ${proj.limitWarnings.length} mês(es) (${proj.limitWarnings.slice(0, 3).map((w) => `${w.cardName} ${w.monthShort}: ${formatBRL(w.final)}`).join(', ')})</span>
+        </div>`
+      : '';
+
+    if (!hasNegative) {
+      verdictEl.innerHTML = `
+        <div class="bg-gradient-to-r from-emerald-900 via-slate-900 to-teal-950 rounded-2xl p-4 sm:p-5 text-white border border-emerald-500/40 shadow-md">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                <i class="fa-solid fa-circle-check"></i> COMPRA VIÁVEL ✅
+              </span>
+              <h3 class="text-base sm:text-lg font-bold font-display text-white">
+                O Saldo Livre continua POSITIVO em todos os ${proj.months.length} mês(es) simulados!
+              </h3>
+              <p class="text-xs sm:text-sm text-slate-300">
+                Menor Saldo Livre projetado: <strong class="text-emerald-300">${formatBRL(proj.minSaldoMonth.saldoLivreFinal)}</strong> em <strong>${proj.minSaldoMonth.monthLabel}</strong>.
+              </p>
+              ${limitAlertHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      const negList = proj.negativeMonths.map((m) => `${m.monthShort} (${formatBRL(m.saldoLivreFinal)})`).join(', ');
+      verdictEl.innerHTML = `
+        <div class="bg-gradient-to-r from-rose-950 via-slate-900 to-amber-950 rounded-2xl p-4 sm:p-5 text-white border border-rose-500/40 shadow-md">
+          <div class="space-y-1.5">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-rose-500/20 text-rose-300 border border-rose-400/40 animate-pulse">
+              <i class="fa-solid fa-triangle-exclamation"></i> ALERTA: FICA NO VERMELHO ⚠️
+            </span>
+            <h3 class="text-base sm:text-lg font-bold font-display text-white">
+              ${proj.negativeMonths.length} de ${proj.months.length} mês(es) ficariam com Saldo Livre NEGATIVO
+            </h3>
+            <p class="text-xs sm:text-sm text-rose-200">
+              Meses no vermelho: <strong>${negList}</strong>. Pior saldo: <strong class="text-rose-300">${formatBRL(proj.minSaldoMonth.saldoLivreFinal)}</strong> em <strong>${proj.minSaldoMonth.monthLabel}</strong>.
+            </p>
+            ${limitAlertHtml}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  // 4 KPIs
+  const totalEl = document.getElementById('sim-kpi-total');
+  const totalSubEl = document.getElementById('sim-kpi-total-sub');
+  const cardLabelEl = document.getElementById('sim-kpi-card-label');
+  const cardPeakEl = document.getElementById('sim-kpi-card-peak');
+  const cardSubEl = document.getElementById('sim-kpi-card-sub');
+  const minSaldoEl = document.getElementById('sim-kpi-min-saldo');
+  const minSaldoSubEl = document.getElementById('sim-kpi-min-saldo-sub');
+  const periodEl = document.getElementById('sim-kpi-period');
+  const periodSubEl = document.getElementById('sim-kpi-period-sub');
+  const tableBadgeEl = document.getElementById('sim-table-badge');
+  const colHeaderEl = document.getElementById('sim-col-target-header');
+
+  if (totalEl) totalEl.textContent = formatBRL(proj.totalSimulated);
+  if (totalSubEl) {
+    if (allItems.length === 1) {
+      const only = allItems[0];
+      totalSubEl.textContent = only.modo === 'credito'
+        ? `${only.parcelas}x de ${formatBRL(only.valorParcela)}`
+        : (only.parcelas > 1
+          ? `${only.parcelas} meses de ${formatBRL(only.valorParcela)} no Débito/Pix`
+          : 'Pagamento à vista no Débito / Pix');
+    } else {
+      totalSubEl.textContent = `${allItems.length} compras combinadas no cenário`;
+    }
+  }
+
+  const peakValues = Object.values(proj.cardPeaks);
+  const hasCreditItems = peakValues.length > 0;
+  if (hasCreditItems) {
+    peakValues.sort((a, b) => b.final - a.final);
+    const topPeak = peakValues[0];
+    if (cardLabelEl) cardLabelEl.textContent = `Maior Fatura (${topPeak.cardName})`;
+    if (cardPeakEl) cardPeakEl.textContent = formatBRL(topPeak.final);
+    if (cardSubEl) cardSubEl.textContent = `Em ${topPeak.monthShort} (antes: ${formatBRL(topPeak.base)})`;
+    if (colHeaderEl) colHeaderEl.textContent = peakValues.length === 1 ? `${topPeak.cardName} (Atual → Final)` : 'Cartão(ões) (Atual → Final)';
+  } else {
+    const peakDebitMonth = proj.months.reduce((best, cur) => (cur.contasFixasFinal > best.contasFixasFinal ? cur : best), proj.months[0]);
+    if (cardLabelEl) cardLabelEl.textContent = 'Maior Débito/Contas (Final)';
+    if (cardPeakEl) cardPeakEl.textContent = formatBRL(peakDebitMonth.contasFixasFinal);
+    if (cardSubEl) cardSubEl.textContent = `Em ${peakDebitMonth.monthShort} (antes: ${formatBRL(peakDebitMonth.contasFixasBase)})`;
+    if (colHeaderEl) colHeaderEl.textContent = 'Débito / Contas (Atual → Final)';
+  }
+
+  if (minSaldoEl && proj.minSaldoMonth) {
+    minSaldoEl.textContent = formatBRL(proj.minSaldoMonth.saldoLivreFinal);
+    minSaldoEl.className = proj.minSaldoMonth.saldoLivreFinal >= 0
+      ? 'text-lg sm:text-xl font-bold font-display text-emerald-600 mt-1'
+      : 'text-lg sm:text-xl font-bold font-display text-rose-600 mt-1';
+  }
+  if (minSaldoSubEl && proj.minSaldoMonth) {
+    minSaldoSubEl.textContent = `Em ${proj.minSaldoMonth.monthShort} (antes: ${formatBRL(proj.minSaldoMonth.saldoLivreAtual)})`;
+  }
+
+  const firstM = proj.months[0];
+  const lastM = proj.months[proj.months.length - 1];
+  if (periodEl) periodEl.textContent = `${proj.months.length} ${proj.months.length === 1 ? 'mês' : 'meses'}`;
+  if (periodSubEl) periodSubEl.textContent = firstM.monthId === lastM.monthId ? firstM.monthLabel : `${firstM.monthShort} até ${lastM.monthShort}`;
+  if (tableBadgeEl) tableBadgeEl.textContent = `${proj.months.length} ${proj.months.length === 1 ? 'mês projetado' : 'meses projetados'}`;
+
+  // Tabela Desktop & Cards Mobile
+  const tbody = document.getElementById('sim-months-table-body');
+  const mobileList = document.getElementById('sim-months-mobile-list');
+
+  let tableHtml = '';
+  let mobileHtml = '';
+
+  proj.months.forEach((m) => {
+    const isPositive = m.saldoLivreFinal >= 0;
+    const saldoFinalColor = isPositive ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200';
+    const estBadge = m.isEstimated
+      ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-bold" title="Mês ainda sem lançamentos; receita e contas fixas estimadas pelo último mês preenchido">Est.</span>`
+      : '';
+
+    const parcelsHtml = m.installments.map((inst) => {
+      const badge = inst.modo === 'credito'
+        ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[10px]">${inst.parcelaAtual}/${inst.parcelasTotal}</span>`
+        : `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">${inst.parcelasTotal > 1 ? `Débito ${inst.parcelaAtual}/${inst.parcelasTotal}` : 'Débito'}</span>`;
+      return `<div class="flex items-center gap-1.5 text-xs">${badge} <span class="font-semibold text-slate-700 truncate max-w-[160px]">${escapeHTML(inst.descricao)}</span> <span class="font-mono font-bold text-indigo-700">+${formatBRL(inst.valor)}</span></div>`;
+    }).join('');
+
+    // Coluna do Cartão (ou Débito) Atual -> Final
+    let targetColHtml = '';
+    let targetMobileHtml = '';
+    const cardEntries = Object.values(m.cardsBreakdown);
+    if (cardEntries.length > 0) {
+      targetColHtml = cardEntries.map((ce) => {
+        const limWarn = ce.exceedsLimit ? `<span class="text-[10px] text-amber-600 font-bold block">⚠️ Acima do limite (${formatBRL(ce.limite)})</span>` : '';
+        const namePrefix = cardEntries.length > 1 ? `<span class="text-[10px] text-slate-500 font-semibold">${escapeHTML(ce.cardName)}: </span>` : '';
+        return `
+          <div class="text-right">
+            ${namePrefix}<span class="text-slate-400 font-mono text-[11px]">${formatBRL(ce.base)}</span>
+            <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+            <span class="font-mono font-bold text-indigo-700">${formatBRL(ce.final)}</span>
+            ${limWarn}
+          </div>
+        `;
+      }).join('');
+      targetMobileHtml = cardEntries.map((ce) => `
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-500">💳 ${escapeHTML(ce.cardName)}</span>
+          <span>
+            <span class="text-slate-400 font-mono">${formatBRL(ce.base)}</span>
+            <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+            <strong class="font-mono text-indigo-700">${formatBRL(ce.final)}</strong>
+          </span>
+        </div>
+      `).join('');
+    } else {
+      targetColHtml = `
+        <div class="text-right">
+          <span class="text-slate-400 font-mono text-[11px]">${formatBRL(m.contasFixasBase)}</span>
+          <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+          <span class="font-mono font-bold text-rose-600">${formatBRL(m.contasFixasFinal)}</span>
+        </div>
+      `;
+      targetMobileHtml = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-500">💵 Débito / Contas</span>
+          <span>
+            <span class="text-slate-400 font-mono">${formatBRL(m.contasFixasBase)}</span>
+            <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+            <strong class="font-mono text-rose-600">${formatBRL(m.contasFixasFinal)}</strong>
+          </span>
+        </div>
+      `;
+    }
+
+    tableHtml += `
+      <tr class="hover:bg-slate-50/80 transition ${!isPositive ? 'bg-rose-50/30' : ''}">
+        <td class="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
+          ${m.monthLabel} ${estBadge}
+        </td>
+        <td class="py-3 px-4 space-y-1">
+          ${parcelsHtml}
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          ${targetColHtml}
+        </td>
+        <td class="py-3 px-4 text-right font-mono whitespace-nowrap">
+          <span class="text-slate-400 text-[11px]">${formatBRL(m.cartoesAtivosBase)}</span>
+          <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+          <span class="font-bold text-slate-800">${formatBRL(m.cartoesAtivosFinal)}</span>
+        </td>
+        <td class="py-3 px-4 text-right font-mono text-slate-500 whitespace-nowrap">
+          ${formatBRL(m.saldoLivreAtual)}
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border font-mono font-extrabold text-xs ${saldoFinalColor}">
+            <i class="fa-solid ${isPositive ? 'fa-circle-check' : 'fa-triangle-exclamation'} text-[10px]"></i>
+            <span>${formatBRL(m.saldoLivreFinal)}</span>
+          </span>
+        </td>
+      </tr>
+    `;
+
+    mobileHtml += `
+      <div class="p-3.5 rounded-2xl border ${isPositive ? 'border-slate-200 bg-white' : 'border-rose-200 bg-rose-50/40'} space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-sm text-slate-900">${m.monthLabel} ${estBadge}</span>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono font-extrabold text-xs ${saldoFinalColor}">
+            ${isPositive ? '✅' : '⚠️'} ${formatBRL(m.saldoLivreFinal)}
+          </span>
+        </div>
+        <div class="space-y-1">${parcelsHtml}</div>
+        <div class="pt-2 border-t border-slate-100 space-y-1">
+          ${targetMobileHtml}
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500">Total Cartões Ativos</span>
+            <span class="font-mono font-semibold text-slate-700">${formatBRL(m.cartoesAtivosFinal)}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500">Saldo Livre (Atual → Final)</span>
+            <span class="font-mono">
+              <span class="text-slate-400">${formatBRL(m.saldoLivreAtual)}</span>
+              <i class="fa-solid fa-arrow-right text-[9px] text-slate-400 mx-1"></i>
+              <strong class="${isPositive ? 'text-emerald-700' : 'text-rose-700'}">${formatBRL(m.saldoLivreFinal)}</strong>
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  if (tbody) tbody.innerHTML = tableHtml;
+  if (mobileList) mobileList.innerHTML = mobileHtml;
+};
+
+/**
+ * Converte a simulação atual em lançamentos reais no orçamento do casal
+ */
+window.commitSimulationToBudget = function() {
+  const draft = getCurrentSimulatorDraftItem();
+  const allItems = [...simulationScenario, ...(draft ? [draft] : [])];
+  if (allItems.length === 0) return;
+
+  const totalSum = allItems.reduce((acc, it) => acc + it.valorTotal, 0);
+  if (!confirm(`Deseja efetivar ${allItems.length} compra(s) simulada(s) no total de ${formatBRL(totalSum)} no seu orçamento real?`)) {
+    return;
+  }
+
+  const purchaseDate = document.getElementById('sim-purchase-date')?.value || new Date().toISOString().split('T')[0];
+
+  allItems.forEach((item, idxItem) => {
+    const isCredito = item.modo === 'credito';
+    const qty = Math.max(1, parseInt(item.parcelas, 10) || 1);
+    const total = Math.round(item.valorTotal * 100) / 100;
+    const baseParcel = Math.round((total / qty) * 100) / 100;
+    const card = isCredito ? (dbState.cards || []).find((c) => c.id === item.cardId) : null;
+    const dueDay = card && card.diaVencimento ? card.diaVencimento : (parseInt(purchaseDate.split('-')[2], 10) || 10);
+    const groupId = qty > 1 ? `sim_commit_${Date.now()}_${idxItem}` : null;
+
+    for (let i = 0; i < qty; i++) {
+      const targetMonth = getNextMonthString(item.startMonth, i);
+      const parcelVal = i === qty - 1
+        ? Math.round((total - baseParcel * (qty - 1)) * 100) / 100
+        : baseParcel;
+      const dueDate = buildDateForMonth(targetMonth, dueDay);
+
+      dbState.transactions.push({
+        id: `tx_sim_${Date.now()}_${idxItem}_${i + 1}`,
+        tipo: 'despesa',
+        status: 'pendente',
+        valor: parcelVal,
+        mes: targetMonth,
+        data: isCredito ? purchaseDate : dueDate,
+        dataVencimento: dueDate,
+        descricao: qty > 1 ? `${item.descricao} (${i + 1}/${qty})` : item.descricao,
+        categoria: isCredito
+          ? 'Cartão de Crédito'
+          : (/psicolog|terap|saude|saúde|medic|dentist|exame|clinica|clínica/i.test(item.descricao || '') ? 'Saúde' : 'Compras Pessoais'),
+        responsavel: 'Casa',
+        formaPagamento: isCredito ? item.cardId : 'pix',
+        lancadoPor: currentUser,
+        parcelasTotal: qty,
+        parcelaAtual: i + 1,
+        ...(groupId ? { parcelaId: groupId } : {})
+      });
+    }
+  });
+
+  saveDatabase(currentUser);
+  clearSimulationAll();
+  showToast('Compra(s) efetivada(s) no orçamento com sucesso! 🎉', 'success');
 };
 
 

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'financas-casal-v13';
+const CACHE_NAME = 'financas-casal-v15';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js?v=13',
-  './styles.css?v=13',
+  './app.js?v=15',
+  './styles.css?v=15',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -14,7 +14,7 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('[ServiceWorker] Pré-carregando arquivos estáticos v13');
+      console.log('[ServiceWorker] Pré-carregando arquivos estáticos v15');
       return Promise.all(
         ASSETS_TO_CACHE.map((url) =>
           fetch(new Request(url, { cache: 'reload' }))
