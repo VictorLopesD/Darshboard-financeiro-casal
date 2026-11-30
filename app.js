@@ -5159,6 +5159,9 @@ const DEFAULT_RECURRING_BILLS = [
   }
 ];
 
+// Vincula a lista de contas padrão ao banco padrão
+DEFAULT_DATABASE.recurringBills = DEFAULT_RECURRING_BILLS;
+
 /**
  * Calcula o mês operacional padrão da aplicação.
  * REGRA DO CASAL: A partir do dia 27, o ciclo financeiro avança automaticamente para o mês seguinte!
@@ -5274,6 +5277,12 @@ function loadLocalDatabase() {
       }
     } else {
       dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+      saveLocalDatabase();
+    }
+
+    // Garante inicialização das contas recorrentes se ausente
+    if (dbState && (!dbState.recurringBills || !Array.isArray(dbState.recurringBills) || dbState.recurringBills.length === 0)) {
+      dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
       saveLocalDatabase();
     }
 
@@ -6784,14 +6793,22 @@ function renderPaymentsTab() {
           </div>
         </div>
 
-        <div class="flex items-center justify-between sm:justify-end gap-3.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+        <div class="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap sm:flex-nowrap">
           <div class="text-left sm:text-right">
             <p class="text-[10px] text-slate-400 uppercase font-medium leading-none">${b.isPaid ? 'Valor Pago' : 'Valor Previsto'}</p>
             <p class="text-base font-extrabold ${b.isPaid ? 'text-emerald-700' : 'text-slate-900'} mt-0.5">
               ${formatBRL(b.isPaid ? b.paidAmount : b.valor)}
             </p>
           </div>
-          ${actionHtml}
+          <div class="flex items-center gap-1.5">
+            ${actionHtml}
+            <button type="button" onclick="openRecurringBillModal('${b.id}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Editar conta fixa">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+            <button type="button" onclick="deleteRecurringBill('${b.id}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Excluir conta fixa dos pagamentos recorrentes">
+              <i class="fa-solid fa-trash text-xs"></i>
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -6904,7 +6921,7 @@ window.undoBillPayment = function(billId, txId) {
 };
 
 /**
- * Gestão de Contas Recorrentes (Nova Conta Fixa)
+ * Gestão de Contas Recorrentes (Nova Conta Fixa / Editar / Excluir)
  */
 window.openRecurringBillModal = function(billIdToEdit = null) {
   const modal = document.getElementById('modal-recurring-bill');
@@ -6915,26 +6932,29 @@ window.openRecurringBillModal = function(billIdToEdit = null) {
   const amountInput = document.getElementById('rec-bill-amount');
   const catSelect = document.getElementById('rec-bill-cat');
   const respSelect = document.getElementById('rec-bill-resp');
+  const btnDelete = document.getElementById('btn-delete-recurring-bill');
 
   if (billIdToEdit) {
-    const bill = (dbState.recurringBills || []).find((b) => b.id === billIdToEdit);
+    const bill = (dbState?.recurringBills || []).find((b) => b.id === billIdToEdit);
     if (bill) {
-      if (title) title.textContent = 'Editar Conta Recorrente';
+      if (title) title.textContent = 'Editar Conta Fixa Recorrente';
       if (idInput) idInput.value = bill.id;
       if (descInput) descInput.value = bill.descricao;
-      if (dayInput) dayInput.value = bill.diaVencimento;
-      if (amountInput) amountInput.value = bill.valor;
-      if (catSelect) catSelect.value = bill.categoria;
-      if (respSelect) respSelect.value = bill.responsavel;
+      if (dayInput) dayInput.value = bill.diaVencimento || 10;
+      if (amountInput) amountInput.value = bill.valor !== undefined ? bill.valor : '';
+      if (catSelect) catSelect.value = bill.categoria || 'Moradia';
+      if (respSelect) respSelect.value = bill.responsavel || 'Casa';
+      if (btnDelete) btnDelete.classList.remove('hidden');
     }
   } else {
-    if (title) title.textContent = 'Nova Conta Recorrente';
+    if (title) title.textContent = 'Nova Conta Fixa Recorrente';
     if (idInput) idInput.value = '';
     if (descInput) descInput.value = '';
     if (dayInput) dayInput.value = 10;
     if (amountInput) amountInput.value = '';
     if (catSelect) catSelect.value = 'Moradia';
     if (respSelect) respSelect.value = 'Casa';
+    if (btnDelete) btnDelete.classList.add('hidden');
   }
 
   if (modal) modal.classList.remove('hidden');
@@ -6948,15 +6968,29 @@ window.closeRecurringBillModal = function() {
 window.handleSaveRecurringBill = function(e) {
   e.preventDefault();
 
-  const id = document.getElementById('rec-bill-id').value;
-  const descricao = document.getElementById('rec-bill-desc').value.trim();
-  const diaVencimento = parseInt(document.getElementById('rec-bill-day').value || '10', 10);
-  const valor = parseFloat(document.getElementById('rec-bill-amount').value);
-  const categoria = document.getElementById('rec-bill-cat').value;
-  const responsavel = document.getElementById('rec-bill-resp').value;
+  const id = document.getElementById('rec-bill-id')?.value;
+  const descEl = document.getElementById('rec-bill-desc');
+  const dayEl = document.getElementById('rec-bill-day');
+  const amountEl = document.getElementById('rec-bill-amount');
+  const catEl = document.getElementById('rec-bill-cat');
+  const respEl = document.getElementById('rec-bill-resp');
 
-  if (!descricao || isNaN(valor) || valor <= 0) {
-    showToast('Preencha os dados da conta corretamente!', 'warning');
+  const descricao = descEl ? descEl.value.trim() : '';
+  const diaVencimento = dayEl ? parseInt(dayEl.value || '10', 10) : 10;
+  
+  // Sanitiza valor aceitando tanto vírgula quanto ponto
+  let valor = 0;
+  if (amountEl && amountEl.value !== '') {
+    const sanitized = amountEl.value.toString().replace('R$', '').trim().replace(/\./g, '').replace(',', '.');
+    valor = parseFloat(sanitized);
+  }
+
+  if (!descricao) {
+    showToast('Informe o nome ou descrição da conta!', 'warning');
+    return;
+  }
+  if (isNaN(valor) || valor <= 0) {
+    showToast('Informe um valor numérico válido maior que zero!', 'warning');
     return;
   }
 
@@ -6970,10 +7004,10 @@ window.handleSaveRecurringBill = function(e) {
         descricao,
         diaVencimento,
         valor,
-        categoria,
-        responsavel
+        categoria: catEl ? catEl.value : 'Outros',
+        responsavel: respEl ? respEl.value : 'Casa'
       };
-      showToast('Conta recorrente atualizada!', 'success');
+      showToast(`Conta fixa "${descricao}" atualizada com sucesso!`, 'success');
     }
   } else {
     const newBill = {
@@ -6981,17 +7015,41 @@ window.handleSaveRecurringBill = function(e) {
       descricao,
       diaVencimento,
       valor,
-      categoria,
-      responsavel,
+      categoria: catEl ? catEl.value : 'Outros',
+      responsavel: respEl ? respEl.value : 'Casa',
       formaPagamento: 'pix',
       ativo: true
     };
     dbState.recurringBills.push(newBill);
-    showToast('Nova conta recorrente cadastrada!', 'success');
+    showToast(`Conta fixa "${descricao}" cadastrada com sucesso! 🎉`, 'success');
   }
 
   saveDatabase(currentUser);
   closeRecurringBillModal();
+  renderPaymentsTab();
+};
+
+/**
+ * Remove/apaga uma conta fixa dos compromissos recorrentes futuros
+ */
+window.deleteRecurringBill = function(billId) {
+  if (!dbState || !dbState.recurringBills) return;
+  const bill = dbState.recurringBills.find((b) => b.id === billId);
+  if (!bill) return;
+
+  if (confirm(`Deseja realmente apagar a conta fixa "${bill.descricao}" dos pagamentos mensais? Ela deixará de ser cobrada nos próximos meses.`)) {
+    dbState.recurringBills = dbState.recurringBills.filter((b) => b.id !== billId);
+    saveDatabase(currentUser);
+    closeRecurringBillModal();
+    renderPaymentsTab();
+    showToast(`Conta fixa "${bill.descricao}" removida dos compromissos! 🗑️`, 'info');
+  }
+};
+
+window.deleteRecurringBillFromModal = function() {
+  const id = document.getElementById('rec-bill-id')?.value;
+  if (!id) return;
+  window.deleteRecurringBill(id);
 };
 
 
