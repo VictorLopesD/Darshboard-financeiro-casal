@@ -579,8 +579,12 @@
             <div>
               <select id="filter-category" onchange="renderTransactionsTab()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
                 <option value="all">Todas as Categorias</option>
+                <option value="Cartão de Crédito">💳 Cartão de Crédito</option>
+                <option value="Fastfood / Delivery">🍔 Fastfood / Delivery</option>
+                <option value="Compras da Casa">🏠 Compras da Casa</option>
+                <option value="Compras Pessoais">👤 Compras Pessoais</option>
                 <option value="Pets / Gatos">🐾 Pets / Gatos</option>
-                <option value="Mercado">🛒 Mercado</option>
+                <option value="Mercado">🛒 Mercado &amp; Feira</option>
                 <option value="Moradia">🏠 Moradia / Aluguel</option>
                 <option value="Contas de Consumo">💡 Contas de Consumo</option>
                 <option value="Delivery">🛵 Delivery</option>
@@ -590,7 +594,7 @@
                 <option value="Salário Victor">💼 Salário Victor</option>
                 <option value="Salário Rafaela">💼 Salário Rafaela</option>
                 <option value="Terceiros / Empréstimos">🤝 Terceiros / Empréstimos</option>
-                <option value="Outros">📦 Outros</option>
+                <option value="Outros">📦 Outros (Apenas Último Caso)</option>
               </select>
             </div>
 
@@ -774,20 +778,82 @@
           </div>
         </div>
 
-        <!-- SEÇÃO 1: CARTÕES ATIVOS (FLUXO MENSAL) -->
+        <!-- DASHBOARD 1: VISÃO GERAL & RANKING COMPARATIVO DE CARTÕES (ONDE MAIS GASTA) -->
+        <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-indigo-950/20 border border-indigo-900/40 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400 text-lg">
+                <i class="fa-solid fa-chart-pie"></i>
+              </div>
+              <div>
+                <h3 class="text-base sm:text-lg font-bold font-display tracking-tight text-white flex items-center gap-2 flex-wrap">
+                  <span>Dashboard Geral de Cartões</span>
+                  <span class="text-[10px] font-bold uppercase tracking-wider bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 px-2.5 py-0.5 rounded-full">Onde você mais gasta</span>
+                </h3>
+                <p class="text-xs text-indigo-200/80">Comparativo visual e percentual de gastos entre todos os cartões do mês</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openCardPurchaseModal()" class="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-semibold rounded-xl text-xs active:scale-95 transition flex items-center gap-1.5 shadow-md shadow-indigo-500/30">
+                <i class="fa-solid fa-cart-plus text-xs"></i>
+                <span>+ Lançar Compra</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards KPIs Comparativos -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-4">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-indigo-200/80 flex items-center gap-1.5">
+                <i class="fa-solid fa-receipt text-indigo-400"></i> Total em Faturas
+              </span>
+              <p id="cards-dash-total-invoices" class="text-xl sm:text-2xl font-bold font-display text-white mt-1">R$ 0,00</p>
+              <p id="cards-dash-total-cards-label" class="text-[11px] text-indigo-200/70 mt-0.5">Soma dos cartões ativos no mês</p>
+            </div>
+
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-4">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-amber-300 flex items-center gap-1.5">
+                <i class="fa-solid fa-trophy text-amber-400"></i> Cartão Mais Utilizado
+              </span>
+              <p id="cards-dash-top-card-name" class="text-lg sm:text-xl font-bold font-display text-amber-200 mt-1 truncate">Nenhum</p>
+              <p id="cards-dash-top-card-sub" class="text-[11px] text-amber-200/70 mt-0.5">Maior fatura e volume</p>
+            </div>
+
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-4">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-emerald-300 flex items-center gap-1.5">
+                <i class="fa-solid fa-bag-shopping text-emerald-400"></i> Compras Registradas
+              </span>
+              <p id="cards-dash-total-purchases-count" class="text-xl sm:text-2xl font-bold font-display text-emerald-300 mt-1">0 compras</p>
+              <p id="cards-dash-avg-per-card" class="text-[11px] text-emerald-200/70 mt-0.5">Média: R$ 0,00 por cartão</p>
+            </div>
+          </div>
+
+          <!-- Ranking Visual com Barras Percentuais -->
+          <div class="space-y-3 pt-2">
+            <div class="flex items-center justify-between text-xs text-indigo-200/90 font-semibold uppercase tracking-wider">
+              <span>🏆 Ranking Comparativo de Cartões</span>
+              <span>% do Total</span>
+            </div>
+            <div id="cards-ranking-bars-container" class="space-y-2.5">
+              <!-- Renderizado dinamicamente via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- SEÇÃO 1: CARTÕES ATIVOS (FLUXO MENSAL) & DASHBOARD INDIVIDUAL -->
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
               <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                Cartões Ativos (No Orçamento Operacional)
+                Cartões Ativos &amp; Detalhamento por Categorias
               </h3>
             </div>
-            <span class="text-xs text-slate-500">Entram no cálculo do Saldo Livre</span>
+            <span class="text-xs text-slate-500">Extrato individual por cartão</span>
           </div>
 
-          <div id="active-cards-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <!-- Populated via JS (Mercado Pago, Pan/BMG, Santander...) -->
+          <div id="active-cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <!-- Populated via JS (Mercado Pago, Pan/BMG, Santander...) com mini-dashboard de categorias e extrato -->
           </div>
         </div>
 
@@ -1229,6 +1295,10 @@
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Categoria</label>
             <select id="tx-categoria" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="Cartão de Crédito">💳 Cartão de Crédito</option>
+              <option value="Fastfood / Delivery">🍔 Fastfood / Delivery</option>
+              <option value="Compras da Casa">🏠 Compras da Casa</option>
+              <option value="Compras Pessoais">👤 Compras Pessoais</option>
               <option value="Pets / Gatos">🐾 Pets / Gatos (Geral)</option>
               <option value="Pets / Gatos: Ração">🐱 Gatos: Ração</option>
               <option value="Pets / Gatos: Areia">🐱 Gatos: Areia Higiênica</option>
@@ -1243,7 +1313,7 @@
               <option value="Salário Victor">💼 Salário Victor</option>
               <option value="Salário Rafaela">💼 Salário Rafaela</option>
               <option value="Terceiros / Empréstimos">🤝 Terceiros / Empréstimos</option>
-              <option value="Outros">📦 Outros Gastos</option>
+              <option value="Outros">📦 Outros (Apenas Último Caso)</option>
             </select>
           </div>
 
@@ -1464,12 +1534,18 @@
               <div>
                 <label class="block text-[11px] font-semibold text-indigo-900 mb-0.5">Categoria</label>
                 <select id="card-installments-cat" class="w-full py-1.5 px-2 text-xs bg-white border border-indigo-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
-                  <option value="Outros">Outros</option>
-                  <option value="Moradia">Moradia</option>
+                  <option value="Cartão de Crédito">Cartão de Crédito</option>
+                  <option value="Fastfood / Delivery">Fastfood / Delivery</option>
+                  <option value="Compras da Casa">Compras da Casa</option>
+                  <option value="Compras Pessoais">Compras Pessoais</option>
                   <option value="Pets / Gatos">Pets / Gatos</option>
                   <option value="Mercado">Mercado</option>
+                  <option value="Moradia">Moradia</option>
+                  <option value="Contas de Consumo">Contas de Consumo</option>
                   <option value="Lazer">Lazer</option>
                   <option value="Transporte">Transporte</option>
+                  <option value="Saúde">Saúde</option>
+                  <option value="Outros">Outros (Apenas Último Caso)</option>
                 </select>
               </div>
             </div>
@@ -1657,17 +1733,20 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Categoria</label>
             <select id="card-purchase-cat" required class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
-              <option value="Mercado">🛒 Mercado &amp; Feira</option>
+              <option value="Fastfood / Delivery" selected>🍔 Fastfood / Delivery</option>
+              <option value="Compras da Casa">🏠 Compras da Casa</option>
+              <option value="Compras Pessoais">👤 Compras Pessoais</option>
               <option value="Pets / Gatos">🐾 Pets / Gatos (Geral)</option>
               <option value="Pets / Gatos: Ração">🐱 Gatos: Ração</option>
               <option value="Pets / Gatos: Areia">🐱 Gatos: Areia Higiênica</option>
+              <option value="Cartão de Crédito">💳 Cartão de Crédito</option>
+              <option value="Mercado">🛒 Mercado &amp; Feira</option>
               <option value="Moradia">🏠 Moradia / Casa</option>
               <option value="Contas de Consumo">💡 Contas de Consumo</option>
-              <option value="Delivery">🛵 Delivery / Alimentação</option>
               <option value="Lazer">🍿 Lazer &amp; Passeios</option>
               <option value="Transporte">🚗 Transporte / Combustível / Uber</option>
               <option value="Saúde">💊 Saúde &amp; Farmácia</option>
-              <option value="Outros" selected>📦 Outros Gastos</option>
+              <option value="Outros">📦 Outros (Apenas Último Caso)</option>
             </select>
           </div>
 
@@ -1936,11 +2015,15 @@
             <select id="rec-bill-cat" class="w-full text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none">
               <option value="Moradia">Moradia</option>
               <option value="Contas de Consumo">Contas de Consumo</option>
+              <option value="Cartão de Crédito">Cartão de Crédito</option>
               <option value="Pets / Gatos">Pets / Gatos</option>
+              <option value="Compras da Casa">Compras da Casa</option>
+              <option value="Compras Pessoais">Compras Pessoais</option>
+              <option value="Fastfood / Delivery">Fastfood / Delivery</option>
               <option value="Lazer">Lazer</option>
               <option value="Saúde">Saúde</option>
               <option value="Transporte">Transporte</option>
-              <option value="Outros">Outros</option>
+              <option value="Outros">Outros (Apenas Último Caso)</option>
             </select>
           </div>
           <div>

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Finanças Casal & Gatos - Victor & Rafaela
  * Aplicação Web PWA Completa & Sincronizada em Tempo Real
  */
@@ -433,7 +433,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-07",
       "data": "2026-07-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -447,7 +447,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-07",
       "data": "2026-07-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -461,7 +461,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-07",
       "data": "2026-07-12",
       "descricao": "Fatura Pan / BMG Rafaela",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_pan",
       "responsavel": "Rafaela",
       "lancadoPor": "Rafaela",
@@ -713,7 +713,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-08",
       "data": "2026-08-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -727,7 +727,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-08",
       "data": "2026-08-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -741,7 +741,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-08",
       "data": "2026-08-12",
       "descricao": "Fatura Pan / BMG Rafaela",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_pan",
       "responsavel": "Rafaela",
       "lancadoPor": "Rafaela",
@@ -993,7 +993,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-09",
       "data": "2026-09-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1007,7 +1007,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-09",
       "data": "2026-09-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1021,7 +1021,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-09",
       "data": "2026-09-12",
       "descricao": "Fatura Pan / BMG Rafaela",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_pan",
       "responsavel": "Rafaela",
       "lancadoPor": "Rafaela",
@@ -1273,7 +1273,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-10",
       "data": "2026-10-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1287,7 +1287,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-10",
       "data": "2026-10-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1301,7 +1301,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-10",
       "data": "2026-10-12",
       "descricao": "Fatura Pan / BMG Rafaela",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_pan",
       "responsavel": "Rafaela",
       "lancadoPor": "Rafaela",
@@ -1581,7 +1581,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-11",
       "data": "2026-11-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1595,7 +1595,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-11",
       "data": "2026-11-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1861,7 +1861,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-12",
       "data": "2026-12-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -1875,7 +1875,7 @@ const DEFAULT_DATABASE = {
       "mes": "2026-12",
       "data": "2026-12-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2141,7 +2141,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-01",
       "data": "2027-01-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2155,7 +2155,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-01",
       "data": "2027-01-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2421,7 +2421,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-02",
       "data": "2027-02-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2435,7 +2435,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-02",
       "data": "2027-02-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2701,7 +2701,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-03",
       "data": "2027-03-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2715,7 +2715,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-03",
       "data": "2027-03-15",
       "descricao": "Fatura PicPay (Parcelamentos Ativos)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_picpay",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -2981,7 +2981,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-04",
       "data": "2027-04-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -3247,7 +3247,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-05",
       "data": "2027-05-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -3499,7 +3499,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-06",
       "data": "2027-06-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -3751,7 +3751,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-07",
       "data": "2027-07-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -4003,7 +4003,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-08",
       "data": "2027-08-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -4255,7 +4255,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-09",
       "data": "2027-09-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -4507,7 +4507,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-10",
       "data": "2027-10-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -4773,7 +4773,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-11",
       "data": "2027-11-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -5025,7 +5025,7 @@ const DEFAULT_DATABASE = {
       "mes": "2027-12",
       "data": "2027-12-10",
       "descricao": "Fatura Mercado Pago (Compras & Parcelas)",
-      "categoria": "Outros",
+      "categoria": "Cartão de Crédito",
       "formaPagamento": "c_mp",
       "responsavel": "Victor",
       "lancadoPor": "Victor",
@@ -5287,13 +5287,24 @@ function loadLocalDatabase() {
     }
 
     // Garante que todas as contas tenham status (padrão 'pendente' até confirmação explícita de pagamento)
+    // E migra faturas de cartão da categoria 'Outros' para 'Cartão de Crédito'
     if (dbState && Array.isArray(dbState.transactions)) {
       let needsSave = false;
+      const cardIds = new Set((dbState.cards || []).map((c) => c.id));
       dbState.transactions.forEach((tx) => {
         if (!tx.status) {
           // Meses anteriores a 2026-11 iniciam como pagos por histórico; do mês atual em diante iniciam como pendente
           tx.status = (tx.mes && tx.mes < '2026-11') ? 'pago' : 'pendente';
           needsSave = true;
+        }
+        if (tx.tipo === 'despesa') {
+          const isCardBill = (tx.descricao && tx.descricao.toLowerCase().includes('fatura')) || 
+                             cardIds.has(tx.formaPagamento) || 
+                             (tx.formaPagamento && tx.formaPagamento.startsWith('c_'));
+          if (isCardBill && (!tx.categoria || tx.categoria === 'Outros' || tx.categoria === 'Outros Gastos')) {
+            tx.categoria = 'Cartão de Crédito';
+            needsSave = true;
+          }
         }
       });
       if (needsSave) saveLocalDatabase();
@@ -7064,10 +7075,104 @@ function renderCardsTab() {
   const activeCards = cards.filter((c) => c.status === 'ativo');
   const pausedCards = cards.filter((c) => c.status === 'pausado');
 
-  // 1. Grid de Cartões Ativos
+  // Prepara dados dos cartões ativos no mês selecionado
+  const activeCardsWithData = activeCards.map((c) => {
+    const cardTxs = dbState.transactions.filter(
+      (tx) => tx.mes === currentMonth && tx.formaPagamento === c.id && tx.tipo === 'despesa'
+    );
+    const invoiceTotal = cardTxs.reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    return {
+      ...c,
+      cardTxs,
+      invoiceTotal,
+      purchaseCount: cardTxs.length
+    };
+  });
+
+  const grandTotalInvoices = activeCardsWithData.reduce((acc, c) => acc + c.invoiceTotal, 0);
+  const totalPurchasesCount = activeCardsWithData.reduce((acc, c) => acc + c.purchaseCount, 0);
+  const avgPerCard = activeCardsWithData.length > 0 ? (grandTotalInvoices / activeCardsWithData.length) : 0;
+
+  // ==========================================
+  // DASHBOARD 1: KPIs & RANKING COMPARATIVO GERAL
+  // ==========================================
+  const totalInvoicesEl = document.getElementById('cards-dash-total-invoices');
+  if (totalInvoicesEl) totalInvoicesEl.textContent = formatBRL(grandTotalInvoices);
+
+  const totalCardsLabelEl = document.getElementById('cards-dash-total-cards-label');
+  if (totalCardsLabelEl) {
+    totalCardsLabelEl.textContent = `${activeCardsWithData.length} ${activeCardsWithData.length === 1 ? 'cartão ativo' : 'cartões ativos'} no orçamento`;
+  }
+
+  const totalPurchasesEl = document.getElementById('cards-dash-total-purchases-count');
+  if (totalPurchasesEl) {
+    totalPurchasesEl.textContent = `${totalPurchasesCount} ${totalPurchasesCount === 1 ? 'compra' : 'compras'}`;
+  }
+
+  const avgPerCardEl = document.getElementById('cards-dash-avg-per-card');
+  if (avgPerCardEl) {
+    avgPerCardEl.textContent = `Média: ${formatBRL(avgPerCard)} por cartão`;
+  }
+
+  const sortedCards = [...activeCardsWithData].sort((a, b) => b.invoiceTotal - a.invoiceTotal);
+  const topCardNameEl = document.getElementById('cards-dash-top-card-name');
+  const topCardSubEl = document.getElementById('cards-dash-top-card-sub');
+
+  if (sortedCards.length > 0 && sortedCards[0].invoiceTotal > 0) {
+    const topCard = sortedCards[0];
+    const topPct = grandTotalInvoices > 0 ? ((topCard.invoiceTotal / grandTotalInvoices) * 100).toFixed(0) : '0';
+    if (topCardNameEl) topCardNameEl.textContent = `${topCard.nome} (${formatBRL(topCard.invoiceTotal)})`;
+    if (topCardSubEl) topCardSubEl.textContent = `${topPct}% do total gasto em cartões (${topCard.titular})`;
+  } else {
+    if (topCardNameEl) topCardNameEl.textContent = 'Nenhum gasto';
+    if (topCardSubEl) topCardSubEl.textContent = 'R$ 0,00 consumido em cartões no mês';
+  }
+
+  // Renderiza as Barras de Ranking no Dashboard 1
+  const rankingContainer = document.getElementById('cards-ranking-bars-container');
+  if (rankingContainer) {
+    if (activeCardsWithData.length === 0) {
+      rankingContainer.innerHTML = `<div class="p-4 text-center text-xs text-indigo-300/70 bg-white/5 rounded-2xl">Nenhum cartão ativo cadastrado.</div>`;
+    } else if (grandTotalInvoices === 0) {
+      rankingContainer.innerHTML = `<div class="p-4 text-center text-xs text-indigo-300/70 bg-white/5 rounded-2xl">Nenhum gasto registrado em cartões no mês de ${currentMonth}.</div>`;
+    } else {
+      let rankingHtml = '';
+      sortedCards.forEach((c, idx) => {
+        const pct = grandTotalInvoices > 0 ? ((c.invoiceTotal / grandTotalInvoices) * 100).toFixed(1) : '0.0';
+        const posBadge = idx === 0 ? '🥇 1º' : (idx === 1 ? '🥈 2º' : (idx === 2 ? '🥉 3º' : `${idx + 1}º`));
+        const barWidth = Math.max(parseFloat(pct), 2);
+
+        rankingHtml += `
+          <div class="bg-white/5 hover:bg-white/10 transition p-3 rounded-2xl border border-white/5 space-y-2">
+            <div class="flex items-center justify-between text-xs sm:text-sm">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-bold text-xs ${idx === 0 ? 'text-amber-300' : 'text-slate-300'}">${posBadge}</span>
+                <span class="w-3 h-3 rounded-full flex-shrink-0" style="background-color: ${c.cor || '#6366f1'}"></span>
+                <span class="font-bold text-white truncate">${escapeHTML(c.nome)}</span>
+                <span class="text-[10px] text-indigo-300/80 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 hidden sm:inline-block">${escapeHTML(c.titular)}</span>
+              </div>
+              <div class="flex items-center gap-3 text-right flex-shrink-0">
+                <span class="font-bold text-white font-mono">${formatBRL(c.invoiceTotal)}</span>
+                <span class="text-xs font-semibold text-indigo-300 w-12 text-right">${pct}%</span>
+              </div>
+            </div>
+            <!-- Barra de Progresso com Cor do Cartão -->
+            <div class="w-full bg-black/30 rounded-full h-2 overflow-hidden">
+              <div class="h-full rounded-full transition-all duration-500 shadow-sm" style="width: ${barWidth}%; background-color: ${c.cor || '#6366f1'};"></div>
+            </div>
+          </div>
+        `;
+      });
+      rankingContainer.innerHTML = rankingHtml;
+    }
+  }
+
+  // ==========================================
+  // DASHBOARD 2: GRID DE CARTÕES ATIVOS COM CATEGORIAS E EXTRATO
+  // ==========================================
   const activeGrid = document.getElementById('active-cards-grid');
   if (activeGrid) {
-    if (activeCards.length === 0) {
+    if (activeCardsWithData.length === 0) {
       activeGrid.innerHTML = `
         <div class="col-span-3 p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
           Nenhum cartão ativo cadastrado.
@@ -7075,48 +7180,172 @@ function renderCardsTab() {
       `;
     } else {
       let html = '';
-      activeCards.forEach((c) => {
-        // Calcula a fatura do cartão no mês selecionado
-        const invoiceTotal = dbState.transactions
-          .filter((tx) => tx.mes === currentMonth && tx.formaPagamento === c.id && tx.tipo === 'despesa')
-          .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+      activeCardsWithData.forEach((c) => {
+        // Agrupa as despesas por categoria específica
+        let fastfoodSum = 0;
+        let casaSum = 0;
+        let pessoalSum = 0;
+        let gatosSum = 0;
+        let cartaoSum = 0;
+        let outrosSum = 0;
 
-        html += `
-          <div class="credit-card p-5 text-white flex flex-col justify-between min-h-[190px]" style="background: linear-gradient(135deg, ${c.cor || '#0f172a'} 0%, #0f172a 100%);">
-            <div>
-              <div class="flex items-start justify-between">
-                <div>
-                  <span class="text-[10px] uppercase font-bold tracking-widest opacity-75">Cartão Ativo</span>
-                  <h4 class="text-lg font-bold font-display tracking-tight">${escapeHTML(c.nome)}</h4>
-                </div>
-                <button type="button" onclick="openCardModal('${c.id}')" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition active:scale-95" title="Editar Cartão">
-                  <i class="fa-solid fa-pen text-xs"></i>
-                </button>
-              </div>
+        c.cardTxs.forEach((tx) => {
+          const cat = (tx.categoria || '').toLowerCase();
+          const val = parseFloat(tx.valor) || 0;
+          if (cat.includes('fastfood') || cat.includes('delivery')) {
+            fastfoodSum += val;
+          } else if (cat.includes('casa') || cat.includes('moradia') || cat.includes('mercado')) {
+            casaSum += val;
+          } else if (cat.includes('pessoal') || cat.includes('pessoais')) {
+            pessoalSum += val;
+          } else if (cat.includes('gatos') || cat.includes('pets')) {
+            gatosSum += val;
+          } else if (cat.includes('cartão') || cat.includes('cartao') || cat.includes('fatura')) {
+            cartaoSum += val;
+          } else {
+            outrosSum += val;
+          }
+        });
 
-              <!-- Chip EMV Simulado -->
-              <div class="card-chip mt-3 mb-2"></div>
+        // Monta badges de categorias se houver gasto
+        let catPills = '';
+        if (fastfoodSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">🍔 Fastfood: <strong>${formatBRL(fastfoodSum)}</strong></span>`;
+        }
+        if (casaSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold">🏠 Casa: <strong>${formatBRL(casaSum)}</strong></span>`;
+        }
+        if (pessoalSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-semibold">👤 Pessoais: <strong>${formatBRL(pessoalSum)}</strong></span>`;
+        }
+        if (gatosSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">🐾 Gatos: <strong>${formatBRL(gatosSum)}</strong></span>`;
+        }
+        if (cartaoSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold">💳 Fatura/Cartão: <strong>${formatBRL(cartaoSum)}</strong></span>`;
+        }
+        if (outrosSum > 0) {
+          catPills += `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">📦 Outros: <strong>${formatBRL(outrosSum)}</strong></span>`;
+        }
+        if (!catPills) {
+          catPills = `<span class="text-xs text-slate-400 italic">Nenhuma compra discriminada neste mês</span>`;
+        }
+
+        // Monta itens do extrato de compras do cartão
+        let purchasesListHtml = '';
+        if (c.cardTxs.length === 0) {
+          purchasesListHtml = `
+            <div class="py-4 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              Nenhuma compra lançada neste cartão para o mês de ${currentMonth}.
             </div>
+          `;
+        } else {
+          c.cardTxs.forEach((tx) => {
+            const statusInfo = getTransactionStatusInfo(tx);
+            const installmentTag = tx.totalParcelas > 1 || tx.parcelasTotal > 1 
+              ? `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded border border-indigo-200 ml-1">${tx.parcelaAtual || 1}/${tx.totalParcelas || tx.parcelasTotal || 1}</span>` 
+              : '';
 
-            <div class="pt-2">
-              <div class="flex justify-between items-end">
-                <div>
-                  <p class="text-[10px] opacity-75 uppercase font-medium">Fatura (${currentMonth})</p>
+            purchasesListHtml += `
+              <div class="p-2.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200/80 transition flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <p class="text-base font-bold font-display">${formatBRL(invoiceTotal)}</p>
-                    <button type="button" onclick="openCardPurchaseModal('${c.id}')" class="px-2 py-0.5 rounded-lg bg-indigo-500/80 hover:bg-indigo-500 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1 shadow-sm" title="Adicionar compra parcelada neste cartão">
-                      <i class="fa-solid fa-cart-plus text-[9px]"></i>
-                      <span>+ Compra</span>
-                    </button>
-                    <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1" title="Alterar fatura manualmente">
-                      <i class="fa-solid fa-pen-to-square text-[9px]"></i>
-                      <span>Ajustar</span>
-                    </button>
+                    <span class="font-bold text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
+                    ${installmentTag}
+                  </div>
+                  <div class="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 flex-wrap">
+                    <span>${formatDateBr(tx.data)}</span>
+                    <span>•</span>
+                    <span class="text-slate-600 font-medium">${escapeHTML(tx.categoria || 'Cartão de Crédito')}</span>
+                    <span>•</span>
+                    <span class="text-slate-500">${escapeHTML(tx.responsavel || 'Casa')}</span>
                   </div>
                 </div>
-                <div class="text-right">
-                  <p class="text-[10px] opacity-75 uppercase font-medium">Titular</p>
-                  <p class="text-xs font-bold uppercase tracking-wider">${escapeHTML(c.titular)}</p>
+
+                <div class="flex items-center gap-2 flex-shrink-0">
+                  <button type="button" onclick="toggleTransactionStatus('${tx.id}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${statusInfo.badgeClass}" title="Alternar status">
+                    <i class="${statusInfo.icon} mr-0.5"></i>${statusInfo.label}
+                  </button>
+                  <span class="font-bold font-mono text-slate-800">${formatBRL(tx.valor)}</span>
+                  <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="w-6 h-6 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir despesa">
+                    <i class="fa-solid fa-trash text-[10px]"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          });
+        }
+
+        html += `
+          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between">
+            <!-- Cabeçalho do Cartão Visual -->
+            <div class="p-5 text-white flex flex-col justify-between min-h-[180px]" style="background: linear-gradient(135deg, ${c.cor || '#0f172a'} 0%, #0f172a 100%);">
+              <div>
+                <div class="flex items-start justify-between">
+                  <div>
+                    <span class="text-[10px] uppercase font-bold tracking-widest opacity-75">Cartão Ativo</span>
+                    <h4 class="text-lg font-bold font-display tracking-tight">${escapeHTML(c.nome)}</h4>
+                  </div>
+                  <button type="button" onclick="openCardModal('${c.id}')" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition active:scale-95" title="Editar Cartão">
+                    <i class="fa-solid fa-pen text-xs"></i>
+                  </button>
+                </div>
+                <!-- Chip EMV Simulado -->
+                <div class="card-chip mt-3 mb-2"></div>
+              </div>
+
+              <div class="pt-2">
+                <div class="flex justify-between items-end">
+                  <div>
+                    <p class="text-[10px] opacity-75 uppercase font-medium">Fatura (${currentMonth})</p>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <p class="text-base sm:text-lg font-bold font-display">${formatBRL(c.invoiceTotal)}</p>
+                      <button type="button" onclick="openCardPurchaseModal('${c.id}')" class="px-2 py-0.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1 shadow-sm" title="Adicionar compra neste cartão">
+                        <i class="fa-solid fa-cart-plus text-[9px]"></i>
+                        <span>+ Compra</span>
+                      </button>
+                      <button type="button" onclick="openInvoiceEditModal('${c.id}', '${currentMonth}')" class="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold transition active:scale-95 flex items-center gap-1" title="Ajustar fatura manualmente">
+                        <i class="fa-solid fa-pen-to-square text-[9px]"></i>
+                        <span>Ajustar</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    <p class="text-[10px] opacity-75 uppercase font-medium">Titular</p>
+                    <p class="text-xs font-bold uppercase tracking-wider">${escapeHTML(c.titular)}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Corpo: Dashboard 2 (Resumo por Categorias & Extrato de Compras) -->
+            <div class="p-4 space-y-3 bg-white flex-1 flex flex-col justify-between">
+              <!-- Mini Dashboard de Categorias do Cartão -->
+              <div class="space-y-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Gastos por Categoria</span>
+                <div class="flex flex-wrap gap-1.5">
+                  ${catPills}
+                </div>
+              </div>
+
+              <!-- Accordion de Extrato do Cartão -->
+              <div>
+                <button type="button" onclick="toggleCardDrawer('${c.id}')" id="card-toggle-btn-${c.id}" class="w-full py-2 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 flex items-center justify-between transition active:scale-[0.99]">
+                  <span class="flex items-center gap-1.5">
+                    <i class="fa-solid fa-receipt text-indigo-600"></i>
+                    <span>Ver Extrato (${c.cardTxs.length} ${c.cardTxs.length === 1 ? 'item' : 'itens'})</span>
+                  </span>
+                  <i id="card-arrow-${c.id}" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
+                </button>
+
+                <div id="card-drawer-${c.id}" class="hidden mt-2 pt-2 border-t border-slate-100 space-y-2 max-h-60 overflow-y-auto">
+                  ${purchasesListHtml}
+                  <div class="pt-2 text-center">
+                    <button type="button" onclick="openCardPurchaseModal('${c.id}')" class="w-full py-1.5 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5">
+                      <i class="fa-solid fa-plus text-[10px]"></i>
+                      <span>Adicionar Nova Compra no ${escapeHTML(c.nome)}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -7126,6 +7355,21 @@ function renderCardsTab() {
       activeGrid.innerHTML = html;
     }
   }
+
+// Expande / recolhe o extrato detalhado de um cartão específico
+window.toggleCardDrawer = function(cardId) {
+  const drawer = document.getElementById(`card-drawer-${cardId}`);
+  const arrow = document.getElementById(`card-arrow-${cardId}`);
+  if (!drawer) return;
+  const isHidden = drawer.classList.contains('hidden');
+  if (isHidden) {
+    drawer.classList.remove('hidden');
+    if (arrow) arrow.classList.add('rotate-180');
+  } else {
+    drawer.classList.add('hidden');
+    if (arrow) arrow.classList.remove('rotate-180');
+  }
+};
 
   // 2. Grid de Cartões Pausados (Cofre de Regularização Futura)
   const pausedGrid = document.getElementById('paused-cards-grid');
