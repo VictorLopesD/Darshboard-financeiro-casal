@@ -5154,32 +5154,35 @@ const DEFAULT_RECURRING_BILLS = [
   },
   {
     id: 'rec_fat_mp',
+    cardId: 'c_mp',
     descricao: 'Fatura Mercado Pago (Victor)',
     diaVencimento: 10,
     valor: 646.19,
-    categoria: 'Outros',
+    categoria: 'Cartão de Crédito',
     responsavel: 'Victor',
-    formaPagamento: 'pix',
+    formaPagamento: 'c_mp',
     ativo: true
   },
   {
     id: 'rec_fat_san',
+    cardId: 'c_san',
     descricao: 'Fatura Cartão Santander (Victor)',
     diaVencimento: 15,
     valor: 450.00,
-    categoria: 'Outros',
+    categoria: 'Cartão de Crédito',
     responsavel: 'Victor',
-    formaPagamento: 'pix',
+    formaPagamento: 'c_san',
     ativo: true
   },
   {
     id: 'rec_fat_pan',
+    cardId: 'c_pan',
     descricao: 'Fatura Cartão Pan / BMG (Rafaela)',
     diaVencimento: 15,
     valor: 350.00,
-    categoria: 'Outros',
+    categoria: 'Cartão de Crédito',
     responsavel: 'Rafaela',
-    formaPagamento: 'pix',
+    formaPagamento: 'c_pan',
     ativo: true
   }
 ];
@@ -5313,22 +5316,175 @@ function getEffectiveRecurringBill(bill, monthId) {
 }
 
 /**
- * Verifica se uma transação corresponde a uma conta fixa (por ID ou descrição)
+ * Helpers centralizados de cartões (Ativos, Pausados e Vínculo com Transações/Contas)
+ */
+function getAllCardIds() {
+  return new Set((dbState?.cards || []).map((c) => c.id));
+}
+
+function getActiveCardIds() {
+  return new Set((dbState?.cards || []).filter((c) => c.status === 'ativo').map((c) => c.id));
+}
+
+function getPausedCardIds() {
+  return new Set((dbState?.cards || []).filter((c) => c.status === 'pausado').map((c) => c.id));
+}
+
+function normalizeTextSimple(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function inferCardIdFromDescription(desc) {
+  const norm = normalizeTextSimple(desc);
+  if (!norm || !norm.includes('fatura')) return null;
+
+  const cards = dbState?.cards || [];
+  // 1. Correspondência direta pelo nome do cartão (mais específico primeiro)
+  const sortedCards = [...cards].sort((a, b) => (b.nome || '').length - (a.nome || '').length);
+  for (const c of sortedCards) {
+    const cName = normalizeTextSimple(c.nome);
+    if (cName && norm.includes(cName)) return c.id;
+    // Palavras-chave principais (ex: "Pan / BMG" -> "pan", "bmg"; "Nubank (Cartão...)" -> "nubank")
+    const primaryToken = cName.split(/[\s/(]+/)[0];
+    if (primaryToken && primaryToken.length >= 3 && norm.includes(primaryToken)) {
+      return c.id;
+    }
+  }
+  return null;
+}
+
+function getRecurringBillCardId(bill) {
+  if (!bill) return null;
+  const allCardIds = getAllCardIds();
+  if (bill.cardId && allCardIds.has(bill.cardId)) return bill.cardId;
+  if (bill.formaPagamento && allCardIds.has(bill.formaPagamento)) return bill.formaPagamento;
+
+  const legacyMap = {
+    rec_fat_mp: 'c_mp',
+    rec_fat_san: 'c_san',
+    rec_fat_pan: 'c_pan',
+    rec_fat_picpay: 'c_picpay'
+  };
+  if (legacyMap[bill.id] && allCardIds.has(legacyMap[bill.id])) {
+    return legacyMap[bill.id];
+  }
+
+  return inferCardIdFromDescription(bill.descricao);
+}
+
+function getLinkedCardId(tx) {
+  if (!tx) return null;
+  const allCardIds = getAllCardIds();
+  if (tx.formaPagamento && (allCardIds.has(tx.formaPagamento) || String(tx.formaPagamento).startsWith('c_'))) {
+    return tx.formaPagamento;
+  }
+  if (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao' && tx.terceiroCartaoId) {
+    return tx.terceiroCartaoId;
+  }
+  if (tx.tipo === 'despesa') {
+    if (tx.recurringBillId) {
+      const recBill = (dbState?.recurringBills || []).find((b) => b.id === tx.recurringBillId);
+      const fromBill = getRecurringBillCardId(recBill);
+      if (fromBill) return fromBill;
+    }
+    const inferred = inferCardIdFromDescription(tx.descricao);
+    if (inferred) return inferred;
+  }
+  return null;
+}
+
+function isPausedCardTransaction(tx, pausedCardIdsSet = null) {
+  if (!tx) return false;
+  const pausedIds = pausedCardIdsSet || getPausedCardIds();
+  if (pausedIds.size === 0) return false;
+
+  if (tx.tipo === 'despesa') {
+    const linkedCardId = getLinkedCardId(tx);
+    return !!(linkedCardId && pausedIds.has(linkedCardId));
+  }
+  if (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao') {
+    const targetCardId = tx.terceiroCartaoId || getLinkedCardId(tx);
+    return !!(targetCardId && pausedIds.has(targetCardId));
+  }
+  return false;
+}
+
+/**
+ * Repara vínculos de cartões em transações e contas recorrentes para garantir sincronia total Cartões <-> Extrato
+ */
+function normalizeCardLinksInDatabase() {
+  if (!dbState) return false;
+  let changed = false;
+  const allCardIds = getAllCardIds();
+
+  if (Array.isArray(dbState.recurringBills)) {
+    dbState.recurringBills.forEach((b) => {
+      const linkedCardId = getRecurringBillCardId(b);
+      if (linkedCardId && allCardIds.has(linkedCardId)) {
+        if (b.cardId !== linkedCardId) {
+          b.cardId = linkedCardId;
+          changed = true;
+        }
+        if (b.formaPagamento !== linkedCardId) {
+          b.formaPagamento = linkedCardId;
+          changed = true;
+        }
+        if (!b.categoria || b.categoria === 'Outros') {
+          b.categoria = 'Cartão de Crédito';
+          changed = true;
+        }
+      }
+    });
+  }
+
+  if (Array.isArray(dbState.transactions)) {
+    dbState.transactions.forEach((tx) => {
+      if (tx.tipo === 'despesa') {
+        const linkedCardId = getLinkedCardId(tx);
+        if (linkedCardId && allCardIds.has(linkedCardId) && tx.formaPagamento !== linkedCardId) {
+          tx.formaPagamento = linkedCardId;
+          changed = true;
+        }
+      }
+    });
+  }
+
+  return changed;
+}
+
+/**
+ * Verifica se uma transação corresponde a uma conta fixa (por ID, cartão vinculado ou descrição)
  */
 function txMatchesRecurringBill(tx, bill, prevDesc = null) {
   if (!tx || !bill) return false;
   if (tx.tipo !== 'despesa') return false;
+
+  // Se a conta recorrente é vinculada a um cartão específico, faz correspondência estrita por cardId
+  const billCardId = getRecurringBillCardId(bill);
+  if (billCardId) {
+    const txCardId = getLinkedCardId(tx);
+    return !!(txCardId && txCardId === billCardId);
+  }
+
   if (tx.recurringBillId && tx.recurringBillId === bill.id) return true;
 
-  const txDesc = (tx.descricao || '').toLowerCase().trim();
+  const txDesc = normalizeTextSimple(tx.descricao);
   const candidates = [bill.descricao, prevDesc]
     .filter(Boolean)
-    .map((s) => s.toLowerCase().trim());
+    .map((s) => normalizeTextSimple(s));
 
   return candidates.some((bDesc) => {
     if (!bDesc) return false;
     if (txDesc === bDesc) return true;
-    if (bDesc.length >= 5 && txDesc.includes(bDesc.slice(0, 7))) return true;
+    // Evita falsos positivos com prefixos genéricos como "fatura " ou "conta "
+    if (bDesc.startsWith('fatura ') || bDesc.startsWith('conta ')) {
+      return txDesc.includes(bDesc) || bDesc.includes(txDesc);
+    }
+    if (bDesc.length >= 6 && txDesc.includes(bDesc.slice(0, 8))) return true;
     return false;
   });
 }
@@ -5349,6 +5505,9 @@ function findMatchingTxForBill(bill, monthId, prevDesc = null) {
 function isFixedBillTransaction(tx) {
   if (!tx || !dbState) return false;
   if (tx.parcelaId || (tx.parcelasTotal && tx.parcelasTotal > 1)) return false;
+
+  // Faturas e compras de cartão são gerenciadas por mês/cartão e não devem disparar replicação cega de conta fixa
+  if (getLinkedCardId(tx)) return false;
 
   if (tx.recurringBillId) return true;
 
@@ -5371,7 +5530,7 @@ function isFixedBillTransaction(tx) {
  */
 function getCardNetSummary(cardId, monthId) {
   const txs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
-  const cardTxs = txs.filter((tx) => tx.tipo === 'despesa' && tx.formaPagamento === cardId);
+  const cardTxs = txs.filter((tx) => tx.tipo === 'despesa' && getLinkedCardId(tx) === cardId);
   const deductionTxs = txs.filter(
     (tx) =>
       tx.tipo === 'terceiros' &&
@@ -5387,12 +5546,19 @@ function getCardNetSummary(cardId, monthId) {
 }
 
 /**
- * Fonte única de cálculo financeiro mensal (Dashboard, Excel e Assistente IA)
+ * Fonte única de cálculo financeiro mensal (Dashboard, Extrato, Simulador, Excel e Assistente IA)
+ * Cartões pausados ficam 100% isolados no Cofre e NÃO entram nas cobranças ou no Saldo Livre.
  */
 function getMonthFinancialTotals(monthId) {
-  const monthTxs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
-  const activeCards = (dbState?.cards || []).filter((c) => c.status === 'ativo');
+  const allMonthTxs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
+  const allCards = dbState?.cards || [];
+  const activeCards = allCards.filter((c) => c.status === 'ativo');
   const activeCardIds = new Set(activeCards.map((c) => c.id));
+  const pausedCardIds = new Set(allCards.filter((c) => c.status === 'pausado').map((c) => c.id));
+  const allCardIds = new Set(allCards.map((c) => c.id));
+
+  // Transações operacionais do mês (excluindo despesas e abatimentos de cartões pausados no Cofre)
+  const monthTxs = allMonthTxs.filter((tx) => !isPausedCardTransaction(tx, pausedCardIds));
 
   // Receita base (salários / receitas) + Terceiros marcados para "Somar na Receita Líquida"
   const receitaBase = monthTxs
@@ -5405,9 +5571,13 @@ function getMonthFinancialTotals(monthId) {
 
   const receitaLiquidaReal = receitaBase + terceirosReceita;
 
-  // Contas Fixas + Variáveis (despesas que não estão em cartão ativo)
+  // Contas Fixas + Variáveis (APENAS despesas fora de cartões — nunca absorve cartões pausados!)
   const contasFixasVariaveis = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento))
+    .filter((tx) => {
+      if (tx.tipo !== 'despesa') return false;
+      const linkedCardId = getLinkedCardId(tx);
+      return !linkedCardId && !allCardIds.has(tx.formaPagamento);
+    })
     .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
 
   // Cartões Ativos (Bruto, Abatimentos de Terceiros e Líquido)
@@ -5426,7 +5596,10 @@ function getMonthFinancialTotals(monthId) {
 
   return {
     monthTxs,
+    allMonthTxs,
     activeCardIds,
+    pausedCardIds,
+    allCardIds,
     receitaBase,
     terceirosReceita,
     receitaLiquidaReal,
@@ -6262,6 +6435,9 @@ function loadLocalDatabase() {
           }
         }
       });
+      if (normalizeCardLinksInDatabase()) {
+        needsSave = true;
+      }
       if (needsSave) saveLocalDatabase();
     }
   } catch (err) {
@@ -6354,6 +6530,7 @@ function initFirebaseIntegration() {
           if (!isSyncingToCloud) {
             dbState = cloudData.dbState;
             ensureEmergencyFundSetup();
+            normalizeCardLinksInDatabase();
             saveLocalDatabase();
             refreshAllUI();
             showToast('Dados sincronizados da nuvem!', 'info');
@@ -6897,8 +7074,9 @@ function renderDashboardTab() {
 
   const fixSub = document.getElementById('kpi-despesas-subtext');
   if (fixSub) {
+    const allCardIds = getAllCardIds();
     const fPago = monthTxs
-      .filter((t) => t.tipo === 'despesa' && !activeCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
+      .filter((t) => t.tipo === 'despesa' && !getLinkedCardId(t) && !allCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
       .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
     const fPend = Math.max(0, contasFixasVariaveis - fPago);
     fixSub.textContent = `Pago: ${formatBRL(fPago)} | A pagar: ${formatBRL(fPend)}`;
@@ -6907,7 +7085,7 @@ function renderDashboardTab() {
   const cartSub = document.getElementById('kpi-cartoes-subtext');
   if (cartSub) {
     const cPago = monthTxs
-      .filter((t) => t.tipo === 'despesa' && activeCardIds.has(t.formaPagamento) && (t.status === 'pago' || t.status === 'recebido'))
+      .filter((t) => t.tipo === 'despesa' && activeCardIds.has(getLinkedCardId(t)) && (t.status === 'pago' || t.status === 'recebido'))
       .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
     const cPend = Math.max(0, cartoesAtivosMes - cPago);
     cartSub.textContent = terceirosAbateCartao > 0
@@ -7435,31 +7613,43 @@ function renderTransactionsTab() {
   const payVal = document.getElementById('filter-payment')?.value || 'all';
   const statusVal = document.getElementById('filter-status')?.value || 'all';
 
-  // Conjunto de cartões ativos para filtros precisos
-  const activeCardIds = new Set(
-    (dbState.cards || []).filter((c) => c.status === 'ativo').map((c) => c.id)
-  );
+  // Conjuntos de cartões ativos, pausados e totais para filtros precisos
+  const activeCardIds = getActiveCardIds();
+  const pausedCardIds = getPausedCardIds();
+  const allCardIds = getAllCardIds();
 
   // Filtra lançamentos do mês selecionado
   let filtered = dbState.transactions.filter((tx) => tx.mes === currentMonth);
 
-  // Filtros de Tipo e KPIs
-  if (typeVal === 'receita') {
-    filtered = filtered.filter((tx) =>
-      (tx.tipo === 'receita' && tx.categoria !== 'Terceiros / Empréstimos') ||
-      (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita')
-    );
-  } else if (typeVal === 'contas_fixas') {
-    filtered = filtered.filter((tx) => tx.tipo === 'despesa' && !activeCardIds.has(tx.formaPagamento) && tx.categoria !== 'Terceiros / Empréstimos');
-  } else if (typeVal === 'cartoes_ativos') {
-    filtered = filtered.filter((tx) =>
-      (tx.tipo === 'despesa' && activeCardIds.has(tx.formaPagamento)) ||
-      (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao' && activeCardIds.has(tx.terceiroCartaoId || tx.formaPagamento))
-    );
-  } else if (typeVal === 'despesa') {
-    filtered = filtered.filter((tx) => tx.tipo === 'despesa');
-  } else if (typeVal === 'terceiros') {
-    filtered = filtered.filter((tx) => tx.tipo === 'terceiros' || (tx.categoria && tx.categoria.includes('Terceiros')) || tx.responsavel === 'Terceiros');
+  // Cartões pausados ficam 100% isolados no Cofre (não cobram no Extrato normal; só aparecem se o filtro "Cartões Pausados" for escolhido)
+  if (typeVal === 'cartoes_pausados') {
+    filtered = filtered.filter((tx) => isPausedCardTransaction(tx, pausedCardIds));
+  } else {
+    filtered = filtered.filter((tx) => !isPausedCardTransaction(tx, pausedCardIds));
+
+    // Filtros de Tipo e KPIs
+    if (typeVal === 'receita') {
+      filtered = filtered.filter((tx) =>
+        (tx.tipo === 'receita' && tx.categoria !== 'Terceiros / Empréstimos') ||
+        (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita')
+      );
+    } else if (typeVal === 'contas_fixas') {
+      filtered = filtered.filter((tx) =>
+        tx.tipo === 'despesa' &&
+        !getLinkedCardId(tx) &&
+        !allCardIds.has(tx.formaPagamento) &&
+        tx.categoria !== 'Terceiros / Empréstimos'
+      );
+    } else if (typeVal === 'cartoes_ativos') {
+      filtered = filtered.filter((tx) =>
+        (tx.tipo === 'despesa' && activeCardIds.has(getLinkedCardId(tx))) ||
+        (tx.tipo === 'terceiros' && tx.terceiroModo === 'abater_cartao' && activeCardIds.has(tx.terceiroCartaoId || getLinkedCardId(tx)))
+      );
+    } else if (typeVal === 'despesa') {
+      filtered = filtered.filter((tx) => tx.tipo === 'despesa');
+    } else if (typeVal === 'terceiros') {
+      filtered = filtered.filter((tx) => tx.tipo === 'terceiros' || (tx.categoria && tx.categoria.includes('Terceiros')) || tx.responsavel === 'Terceiros');
+    }
   }
 
   if (catVal !== 'all') {
@@ -7467,7 +7657,7 @@ function renderTransactionsTab() {
   }
 
   if (payVal !== 'all') {
-    filtered = filtered.filter((tx) => tx.formaPagamento === payVal || (tx.tipo === 'terceiros' && tx.terceiroCartaoId === payVal));
+    filtered = filtered.filter((tx) => tx.formaPagamento === payVal || getLinkedCardId(tx) === payVal || (tx.tipo === 'terceiros' && tx.terceiroCartaoId === payVal));
   }
 
   // Filtro de Status (Pendente, Pago/Recebido, Em Atraso)
@@ -7564,6 +7754,11 @@ function renderTransactionsTab() {
       ? `<span class="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-indigo-200">${tx.parcelaAtual}/${tx.parcelasTotal}</span>` 
       : '';
 
+    // Badge de Cartão Pausado no Cofre (quando visualizado via filtro específico)
+    const pausedCardBadge = isPausedCardTransaction(tx, pausedCardIds)
+      ? `<span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1 border border-amber-300">🔒 Pausado no Cofre</span>`
+      : '';
+
     // Badge de modo de cálculo em Terceiros
     let terceiroBadge = '';
     if (isTerceiro) {
@@ -7606,7 +7801,7 @@ function renderTransactionsTab() {
           ${statusBtn}
         </td>
         <td class="py-3 px-4 font-semibold text-slate-800">
-          ${escapeHTML(tx.descricao)} ${installmentBadge} ${terceiroBadge}
+          ${escapeHTML(tx.descricao)} ${installmentBadge} ${pausedCardBadge} ${terceiroBadge}
         </td>
         <td class="py-3 px-4 text-slate-600 whitespace-nowrap">
           <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-slate-100 font-medium">
@@ -7651,6 +7846,7 @@ function renderTransactionsTab() {
             <div class="flex items-center gap-1 flex-wrap">
               <span class="font-bold text-xs text-slate-800 truncate">${escapeHTML(tx.descricao)}</span>
               ${installmentBadge}
+              ${pausedCardBadge}
               ${terceiroBadge}
             </div>
             <div class="flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap mt-1">
@@ -7922,26 +8118,67 @@ function renderPaymentsTab() {
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   if (monthTitle) monthTitle.textContent = monthObj ? monthObj.label : currentMonth;
 
-  // Lançamentos do mês atual
-  const monthTxs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && tx.tipo === 'despesa');
+  // Lançamentos operacionais do mês atual (cartões pausados ficam isolados no Cofre)
+  const pausedCardIds = getPausedCardIds();
+  const monthTxs = (dbState.transactions || []).filter(
+    (tx) => tx.mes === currentMonth && tx.tipo === 'despesa' && !isPausedCardTransaction(tx, pausedCardIds)
+  );
 
-  // Mapeia o status de cada conta fixa para o mês atual (respeitando ajustes específicos do mês)
-  const bills = dbState.recurringBills.map((rawBill) => {
+  // Mapeia o status de cada conta fixa para o mês atual (sincronizando faturas com o valor real e status do cartão)
+  const bills = [];
+  dbState.recurringBills.forEach((rawBill) => {
     const bill = getEffectiveRecurringBill(rawBill, currentMonth);
-    // Procura transação correspondente no mês
+    const linkedCardId = getRecurringBillCardId(rawBill);
+
+    if (linkedCardId) {
+      const card = (dbState.cards || []).find((c) => c.id === linkedCardId);
+      // Se o cartão foi pausado ou removido, não cobra mais nas Contas do Mês
+      if (!card || card.status === 'pausado') {
+        return;
+      }
+
+      const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
+      // Se a fatura do cartão neste mês está zerada (sem lançamentos), não exibe pendência fantasma
+      if (cardSummary.cardTxs.length === 0 && cardSummary.net <= 0) {
+        return;
+      }
+
+      const allCardTxsPaid = cardSummary.cardTxs.length > 0 && cardSummary.cardTxs.every(
+        (tx) => tx.status === 'pago' || tx.status === 'recebido'
+      );
+      const latestPaidTx = cardSummary.cardTxs.find((tx) => tx.status === 'pago' || tx.status === 'recebido') || cardSummary.cardTxs[0] || null;
+      const effectiveVal = cardSummary.net;
+
+      bills.push({
+        ...bill,
+        cardId: linkedCardId,
+        diaVencimento: card.diaVencimento || bill.diaVencimento || 10,
+        valor: effectiveVal,
+        categoria: 'Cartão de Crédito',
+        responsavel: card.titular || bill.responsavel,
+        formaPagamento: linkedCardId,
+        isPaid: allCardTxsPaid,
+        paidTx: latestPaidTx,
+        paidAmount: effectiveVal,
+        paidDate: allCardTxsPaid && latestPaidTx ? (latestPaidTx.paidAt || latestPaidTx.data) : null
+      });
+      return;
+    }
+
+    // Contas fixas comuns (não-cartão): procura transação correspondente no mês
     const paidTx = monthTxs.find((tx) => txMatchesRecurringBill(tx, bill, rawBill.descricao));
 
     const isPaid = !!(paidTx && (paidTx.status === 'pago' || paidTx.status === 'recebido'));
     const paidAmount = (paidTx && isPaid) ? paidTx.valor : bill.valor;
     const paidDate = (paidTx && isPaid) ? (paidTx.paidAt || paidTx.data) : null;
 
-    return {
+    bills.push({
       ...bill,
       isPaid,
       paidTx,
       paidAmount,
       paidDate
-    };
+    });
   });
 
   // Cálculos de Totais e Progresso
@@ -8153,6 +8390,12 @@ window.openConfirmBillPaymentModal = function(billId) {
   const rawBill = dbState.recurringBills.find((b) => b.id === billId);
   if (!rawBill) return;
   const bill = getEffectiveRecurringBill(rawBill, currentMonth);
+  const linkedCardId = getRecurringBillCardId(rawBill);
+  let effectiveValor = bill.valor;
+  if (linkedCardId) {
+    const summary = getCardNetSummary(linkedCardId, currentMonth);
+    if (summary.cardTxs.length > 0) effectiveValor = summary.net;
+  }
 
   const modal = document.getElementById('modal-validate-payment');
   const idInput = document.getElementById('val-bill-id');
@@ -8165,9 +8408,9 @@ window.openConfirmBillPaymentModal = function(billId) {
 
   if (idInput) idInput.value = bill.id;
   if (descInput) descInput.value = bill.descricao;
-  if (amountInput) amountInput.value = formatInputDecimalBR(bill.valor);
+  if (amountInput) amountInput.value = formatInputDecimalBR(effectiveValor);
   if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
-  if (methodSelect) methodSelect.value = bill.formaPagamento || 'pix';
+  if (methodSelect) methodSelect.value = linkedCardId ? 'pix' : (bill.formaPagamento || 'pix');
   if (respSelect) respSelect.value = bill.responsavel || 'Casa';
 
   const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
@@ -8202,6 +8445,50 @@ window.handleConfirmValidatePayment = function(e) {
   const bill = rawBill ? getEffectiveRecurringBill(rawBill, currentMonth) : null;
   const descricao = bill ? bill.descricao : 'Pagamento de Conta';
   const categoria = bill ? bill.categoria : 'Contas de Consumo';
+  const linkedCardId = getRecurringBillCardId(rawBill);
+
+  // Caso especial: conta vinculada a cartão de crédito -> preserva formaPagamento = linkedCardId e marca fatura paga!
+  if (linkedCardId) {
+    const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
+    if (cardSummary.cardTxs.length > 0) {
+      cardSummary.cardTxs.forEach((tx) => {
+        tx.status = 'pago';
+        tx.paidAt = data;
+        tx.formaPagamento = linkedCardId;
+        tx.lancadoPor = currentUser;
+      });
+      // Se havia apenas 1 lançamento consolidado da fatura e o usuário ajustou o valor pago, atualiza o valor também
+      if (cardSummary.cardTxs.length === 1 && cardSummary.deductions === 0) {
+        cardSummary.cardTxs[0].valor = valor;
+      }
+    } else {
+      const card = (dbState.cards || []).find((c) => c.id === linkedCardId);
+      const dueDate = buildDateForMonth(currentMonth, (card && card.diaVencimento) || (bill ? bill.diaVencimento : 10));
+      dbState.transactions.push({
+        id: `tx_fat_${linkedCardId}_${currentMonth}_${Date.now()}`,
+        tipo: 'despesa',
+        status: 'pago',
+        valor: valor,
+        mes: currentMonth,
+        data: data,
+        dataVencimento: dueDate,
+        paidAt: data,
+        descricao: card ? `Fatura ${card.nome}` : descricao,
+        categoria: 'Cartão de Crédito',
+        responsavel: responsavel,
+        formaPagamento: linkedCardId,
+        lancadoPor: currentUser,
+        recurringBillId: billId,
+        parcelasTotal: 1,
+        parcelaAtual: 1
+      });
+    }
+
+    saveDatabase(currentUser);
+    closeValidatePaymentModal();
+    showToast(`Fatura "${descricao}" (${formatBRL(valor)}) marcada como paga no Extrato! 🎉`, 'success');
+    return;
+  }
 
   // Verifica se já existe lançamento pendente correspondente neste mês para evitar duplicação
   const existingTx = bill ? findMatchingTxForBill(bill, currentMonth, rawBill?.descricao) : null;
@@ -8250,6 +8537,20 @@ window.handleConfirmValidatePayment = function(e) {
  */
 window.undoBillPayment = function(billId, txId) {
   if (!confirm('Deseja desfazer a validação deste pagamento?')) {
+    return;
+  }
+
+  const rawBill = (dbState.recurringBills || []).find((b) => b.id === billId);
+  const linkedCardId = getRecurringBillCardId(rawBill);
+
+  if (linkedCardId) {
+    const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
+    cardSummary.cardTxs.forEach((tx) => {
+      tx.status = 'pendente';
+      delete tx.paidAt;
+    });
+    saveDatabase(currentUser);
+    showToast('Pagamento da fatura desfeito com sucesso.', 'info');
     return;
   }
 
@@ -9221,7 +9522,7 @@ window.closeCardPurchaseModal = function() {
  * Ouvinte para quando o valor total é alterado
  */
 window.onCardPurchaseTotalChange = function() {
-  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const totalVal = parseDecimalBR(document.getElementById('card-purchase-total')?.value || '');
   const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
   const partInput = document.getElementById('card-purchase-installment-val');
 
@@ -9235,7 +9536,7 @@ window.onCardPurchaseTotalChange = function() {
  * Ouvinte para quando a quantidade de parcelas é alterada
  */
 window.onCardPurchaseInstallmentsChange = function() {
-  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const totalVal = parseDecimalBR(document.getElementById('card-purchase-total')?.value || '');
   const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
   const partInput = document.getElementById('card-purchase-installment-val');
   const totalInput = document.getElementById('card-purchase-total');
@@ -9243,7 +9544,7 @@ window.onCardPurchaseInstallmentsChange = function() {
   if (!isNaN(totalVal) && totalVal > 0 && qty > 0) {
     if (partInput) partInput.value = (totalVal / qty).toFixed(2);
   } else if (partInput && partInput.value) {
-    const partVal = parseFloat(partInput.value);
+    const partVal = parseDecimalBR(partInput.value);
     if (!isNaN(partVal) && partVal > 0 && totalInput) {
       totalInput.value = (partVal * qty).toFixed(2);
     }
@@ -9255,7 +9556,7 @@ window.onCardPurchaseInstallmentsChange = function() {
  * Ouvinte para quando o valor da parcela é digitado manualmente
  */
 window.onCardPurchaseInstallmentValChange = function() {
-  const partVal = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const partVal = parseDecimalBR(document.getElementById('card-purchase-installment-val')?.value || '');
   const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
   const totalInput = document.getElementById('card-purchase-total');
 
@@ -9273,9 +9574,9 @@ window.updateCardPurchasePreview = function() {
   if (!previewEl) return;
 
   const cardId = document.getElementById('card-purchase-card')?.value;
-  const totalVal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const totalVal = parseDecimalBR(document.getElementById('card-purchase-total')?.value || '');
   const qty = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
-  const partVal = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const partVal = parseDecimalBR(document.getElementById('card-purchase-installment-val')?.value || '');
   const startMonth = document.getElementById('card-purchase-start-month')?.value || currentMonth;
 
   const card = (dbState?.cards || []).find((c) => c.id === cardId);
@@ -9308,12 +9609,12 @@ window.handleSaveCardPurchase = function(e) {
 
   const cardId = document.getElementById('card-purchase-card')?.value;
   const descricao = document.getElementById('card-purchase-desc')?.value.trim();
-  const valorTotal = parseFloat(document.getElementById('card-purchase-total')?.value || '0');
+  const valorTotal = parseDecimalBR(document.getElementById('card-purchase-total')?.value || '');
   const parcelas = parseInt(document.getElementById('card-purchase-installments')?.value || '1', 10);
-  const valorParcela = parseFloat(document.getElementById('card-purchase-installment-val')?.value || '0');
+  const valorParcela = parseDecimalBR(document.getElementById('card-purchase-installment-val')?.value || '');
   const startMonth = document.getElementById('card-purchase-start-month')?.value || currentMonth;
   const dataCompra = document.getElementById('card-purchase-date')?.value || new Date().toISOString().split('T')[0];
-  const categoria = document.getElementById('card-purchase-cat')?.value || 'Outros';
+  const categoria = document.getElementById('card-purchase-cat')?.value || 'Cartão de Crédito';
   const responsavel = document.getElementById('card-purchase-resp')?.value || 'Casa';
 
   if (!cardId) {
@@ -9381,13 +9682,26 @@ function openInvoiceEditModal(cardId, targetMonth = null) {
   const card = dbState?.cards?.find((c) => c.id === cardId);
   if (!card) return;
 
+  // Garante que o seletor de meses contenha todos os meses atuais do MONTHS_LIST
+  const monthSelect = document.getElementById('edit-invoice-month');
+  if (monthSelect) {
+    monthSelect.innerHTML = MONTHS_LIST.map((m) => `<option value="${m.id}">${m.label}</option>`).join('');
+    monthSelect.value = month;
+  }
+
   document.getElementById('edit-invoice-card-id').value = cardId;
-  document.getElementById('edit-invoice-month').value = month;
 
   // Atualizar Banner do Cartão
   document.getElementById('edit-invoice-card-name').textContent = card.nome;
   document.getElementById('edit-invoice-card-sub').textContent = `Titular: ${card.titular} • Status: ${card.status === 'ativo' ? '🟢 Ativo' : '🟠 Pausado no Cofre'}`;
   document.getElementById('edit-invoice-card-color-dot').style.backgroundColor = card.cor || '#4f46e5';
+
+  // Exibir aviso se o cartão estiver pausado no Cofre
+  const pausedWarn = document.getElementById('edit-invoice-paused-warning');
+  if (pausedWarn) {
+    if (card.status === 'pausado') pausedWarn.classList.remove('hidden');
+    else pausedWarn.classList.add('hidden');
+  }
 
   // Obter valor atual da fatura neste mês
   updateInvoiceModalValues(cardId, month);
@@ -9398,11 +9712,13 @@ function openInvoiceEditModal(cardId, targetMonth = null) {
   if (repeatChk) repeatChk.checked = false;
   if (repeatGrp) repeatGrp.classList.add('hidden');
 
-  // Esconder grade de meses
+  // Esconder grade de meses e restaurar texto do botão principal
   const gridContainer = document.getElementById('grid-all-invoices-container');
   if (gridContainer) gridContainer.classList.add('hidden');
   const toggleText = document.getElementById('grid-toggle-text');
   if (toggleText) toggleText.textContent = 'Ver / Ajustar Todas as Faturas Mês a Mês';
+  const submitLabel = document.getElementById('btn-save-invoice-label');
+  if (submitLabel) submitLabel.textContent = 'Salvar Valor da Fatura';
 
   modal.classList.remove('hidden');
 }
@@ -9419,15 +9735,13 @@ function onInvoiceMonthSelectChange() {
 }
 
 function updateInvoiceModalValues(cardId, month) {
-  const currentTotal = dbState.transactions
-    .filter((tx) => tx.mes === month && tx.formaPagamento === cardId && tx.tipo === 'despesa')
-    .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+  const currentTotal = getCardNetSummary(cardId, month).gross;
 
   const badge = document.getElementById('edit-invoice-current-badge');
   const valInput = document.getElementById('edit-invoice-val');
 
   if (badge) badge.textContent = `Atual: ${formatBRL(currentTotal)}`;
-  if (valInput) valInput.value = currentTotal > 0 ? currentTotal.toFixed(2) : '';
+  if (valInput) valInput.value = currentTotal > 0 ? formatInputDecimalBR(currentTotal) : '';
 }
 
 function toggleRepeatMonthsInput(checked) {
@@ -9441,16 +9755,19 @@ function toggleRepeatMonthsInput(checked) {
 function toggleAllMonthsInvoiceGrid() {
   const container = document.getElementById('grid-all-invoices-container');
   const toggleText = document.getElementById('grid-toggle-text');
+  const submitLabel = document.getElementById('btn-save-invoice-label');
   const cardId = document.getElementById('edit-invoice-card-id').value;
   if (!container) return;
 
   if (container.classList.contains('hidden')) {
     container.classList.remove('hidden');
     if (toggleText) toggleText.textContent = 'Ocultar Grade de Faturas';
+    if (submitLabel) submitLabel.textContent = 'Salvar Faturas da Grade';
     renderAllMonthsGrid(cardId);
   } else {
     container.classList.add('hidden');
     if (toggleText) toggleText.textContent = 'Ver / Ajustar Todas as Faturas Mês a Mês';
+    if (submitLabel) submitLabel.textContent = 'Salvar Valor da Fatura';
   }
 }
 
@@ -9460,16 +9777,14 @@ function renderAllMonthsGrid(cardId) {
 
   let html = '';
   MONTHS_LIST.forEach((m) => {
-    const total = dbState.transactions
-      .filter((tx) => tx.mes === m.id && tx.formaPagamento === cardId && tx.tipo === 'despesa')
-      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    const total = getCardNetSummary(cardId, m.id).gross;
 
     html += `
       <div class="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200">
         <span class="text-xs font-semibold text-slate-700">${m.label}</span>
         <div class="relative w-32">
           <span class="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400 font-bold text-xs">R$</span>
-          <input type="number" step="0.01" min="0" data-month="${m.id}" value="${total > 0 ? total.toFixed(2) : ''}" placeholder="0,00" class="grid-month-invoice-input w-full pl-7 pr-2 py-1 text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500">
+          <input type="text" inputmode="decimal" data-month="${m.id}" data-original-total="${total.toFixed(2)}" value="${total > 0 ? formatInputDecimalBR(total) : ''}" placeholder="0,00" class="grid-month-invoice-input w-full pl-7 pr-2 py-1 text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500">
         </div>
       </div>
     `;
@@ -9477,62 +9792,87 @@ function renderAllMonthsGrid(cardId) {
   listEl.innerHTML = html;
 }
 
+/**
+ * Helper único que aplica o valor exato de fatura de um cartão em um mês específico
+ * removendo qualquer despesa anterior vinculada àquele cartão (inclusive com formaPagamento antiga)
+ * e preservando o status pago se a fatura já estava paga.
+ */
+function applyCardInvoiceForMonth(card, targetMonth, newVal, parcelMeta = null) {
+  const cardId = card.id;
+  const existingCardTxs = dbState.transactions.filter(
+    (t) => t.mes === targetMonth && t.tipo === 'despesa' && (t.formaPagamento === cardId || getLinkedCardId(t) === cardId)
+  );
+  const wasAllPaid = existingCardTxs.length > 0 && existingCardTxs.every((t) => t.status === 'pago' || t.status === 'recebido');
+  const prevPaidAt = wasAllPaid ? (existingCardTxs[0].paidAt || existingCardTxs[0].data) : null;
+
+  // Remove todas as despesas anteriores deste cartão neste mês específico
+  dbState.transactions = dbState.transactions.filter(
+    (t) => !(t.mes === targetMonth && t.tipo === 'despesa' && (t.formaPagamento === cardId || getLinkedCardId(t) === cardId))
+  );
+
+  // Se o novo valor for maior que zero, cria o lançamento consolidado atualizado e vinculado ao cartão
+  if (newVal > 0) {
+    const dueDate = buildDateForMonth(targetMonth, card.diaVencimento || 10);
+    const txObj = {
+      id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      tipo: 'despesa',
+      status: wasAllPaid ? 'pago' : 'pendente',
+      valor: Math.round(newVal * 100) / 100,
+      mes: targetMonth,
+      data: dueDate,
+      dataVencimento: dueDate,
+      descricao: `Fatura ${card.nome}`,
+      categoria: 'Cartão de Crédito',
+      formaPagamento: cardId,
+      responsavel: card.titular,
+      lancadoPor: currentUser,
+      parcelasTotal: parcelMeta ? parcelMeta.total : 1,
+      parcelaAtual: parcelMeta ? parcelMeta.atual : 1
+    };
+    if (prevPaidAt) txObj.paidAt = prevPaidAt;
+    dbState.transactions.push(txObj);
+  }
+}
+
 function handleSaveManualInvoice(e) {
   e.preventDefault();
 
+  // Se a grade de ajuste de todos os meses estiver aberta, salva TODOS os meses editados na grade!
+  const gridContainer = document.getElementById('grid-all-invoices-container');
+  if (gridContainer && !gridContainer.classList.contains('hidden')) {
+    saveAllMonthsGridInvoices();
+    return;
+  }
+
   const cardId = document.getElementById('edit-invoice-card-id').value;
   const month = document.getElementById('edit-invoice-month').value;
-  const newVal = parseFloat(document.getElementById('edit-invoice-val').value) || 0;
+  const rawValStr = (document.getElementById('edit-invoice-val')?.value || '').trim();
+  const parsedVal = rawValStr === '' ? 0 : parseDecimalBR(rawValStr);
+  const newVal = isNaN(parsedVal) ? 0 : Math.max(0, parsedVal);
   const repeat = document.getElementById('edit-invoice-repeat-check')?.checked;
   const repeatQty = parseInt(document.getElementById('edit-invoice-repeat-qty')?.value || '1', 10);
 
   const card = dbState?.cards?.find((c) => c.id === cardId);
   if (!card) return;
 
-  const startIdx = MONTHS_LIST.findIndex((m) => m.id === month);
   const totalMonthsToApply = (repeat && repeatQty > 1) ? repeatQty : 1;
-  const safeStartIdx = startIdx >= 0 ? startIdx : 0;
-  const todayStr = new Date().toISOString().split('T')[0];
 
   for (let i = 0; i < totalMonthsToApply; i++) {
-    const mIdx = safeStartIdx + i;
-    if (mIdx < MONTHS_LIST.length) {
-      const targetMonth = MONTHS_LIST[mIdx].id;
-
-      // Remove despesas anteriores deste cartão neste mês específico
-      dbState.transactions = dbState.transactions.filter(
-        (t) => !(t.formaPagamento === cardId && t.mes === targetMonth && t.tipo === 'despesa')
-      );
-
-      // Se o novo valor for maior que zero, adiciona o lançamento manual exato
-      if (newVal > 0) {
-        const dueDate = buildDateForMonth(targetMonth, card.diaVencimento || 10);
-        dbState.transactions.push({
-          id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${i}`,
-          tipo: 'despesa',
-          status: 'pendente',
-          valor: newVal,
-          mes: targetMonth,
-          data: dueDate,
-          dataVencimento: dueDate,
-          descricao: `Fatura ${card.nome}`,
-          categoria: 'Cartão de Crédito',
-          formaPagamento: cardId,
-          responsavel: card.titular,
-          lancadoPor: currentUser,
-          parcelasTotal: totalMonthsToApply > 1 ? totalMonthsToApply : 1,
-          parcelaAtual: totalMonthsToApply > 1 ? (i + 1) : 1
-        });
-      }
-    }
+    const targetMonth = getNextMonthString(month, i);
+    const parcelMeta = totalMonthsToApply > 1 ? { total: totalMonthsToApply, atual: i + 1 } : null;
+    applyCardInvoiceForMonth(card, targetMonth, newVal, parcelMeta);
   }
 
   saveDatabase(currentUser);
   closeInvoiceEditModal();
 
-  const monthObj = MONTHS_LIST.find((m) => m.id === month);
+  const monthObj = getMonthById(month);
   const monthName = monthObj ? monthObj.short : month;
-  showToast(`Fatura de ${card.nome} alterada para ${formatBRL(newVal)} em ${monthName}!`, 'success');
+  if (totalMonthsToApply > 1) {
+    showToast(`Fatura de ${card.nome} atualizada para ${formatBRL(newVal)} em ${totalMonthsToApply} meses (refletido no Extrato)!`, 'success');
+  } else {
+    showToast(`Fatura de ${card.nome} alterada para ${formatBRL(newVal)} em ${monthName} (refletido no Extrato)!`, 'success');
+  }
 }
 
 function saveAllMonthsGridInvoices() {
@@ -9541,41 +9881,31 @@ function saveAllMonthsGridInvoices() {
   if (!card) return;
 
   const inputs = document.querySelectorAll('.grid-month-invoice-input');
-  const todayStr = new Date().toISOString().split('T')[0];
+  let changedMonthsCount = 0;
 
   inputs.forEach((input) => {
     const targetMonth = input.dataset.month;
-    const val = parseFloat(input.value) || 0;
+    const originalTotal = parseFloat(input.dataset.originalTotal || '0') || 0;
+    const rawStr = (input.value || '').trim();
+    const parsed = rawStr === '' ? 0 : parseDecimalBR(rawStr);
+    const val = isNaN(parsed) ? 0 : Math.max(0, parsed);
 
-    // Remove lançamentos anteriores deste cartão no mês
-    dbState.transactions = dbState.transactions.filter(
-      (t) => !(t.formaPagamento === cardId && t.mes === targetMonth && t.tipo === 'despesa')
-    );
-
-    if (val > 0) {
-      const dueDate = buildDateForMonth(targetMonth, card.diaVencimento || 10);
-      dbState.transactions.push({
-        id: `tx_fat_${cardId}_${targetMonth}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        tipo: 'despesa',
-        status: 'pendente',
-        valor: val,
-        mes: targetMonth,
-        data: dueDate,
-        dataVencimento: dueDate,
-        descricao: `Fatura ${card.nome}`,
-        categoria: 'Cartão de Crédito',
-        formaPagamento: cardId,
-        responsavel: card.titular,
-        lancadoPor: currentUser,
-        parcelasTotal: 1,
-        parcelaAtual: 1
-      });
+    // Só sobrescreve meses cujo valor foi efetivamente alterado (preservando compras detalhadas dos meses intactos)
+    if (Math.abs(val - originalTotal) >= 0.005) {
+      applyCardInvoiceForMonth(card, targetMonth, val);
+      changedMonthsCount++;
     }
   });
 
   saveDatabase(currentUser);
   closeInvoiceEditModal();
-  showToast(`Faturas de ${card.nome} atualizadas com sucesso para todos os meses!`, 'success');
+
+  if (changedMonthsCount > 0) {
+    const pausedNote = card.status === 'pausado' ? ' (Cartão pausado no Cofre)' : ' e refletidas no Extrato!';
+    showToast(`${changedMonthsCount} ${changedMonthsCount === 1 ? 'mês atualizado' : 'meses atualizados'} para ${card.nome}${pausedNote}`, 'success');
+  } else {
+    showToast(`Nenhum valor foi alterado na grade de ${card.nome}.`, 'info');
+  }
 }
 
 
@@ -11287,7 +11617,8 @@ function handleSaveCard(e) {
   const nome = document.getElementById('card-nome').value.trim();
   const titular = document.getElementById('card-titular').value;
   const status = document.getElementById('card-status').value;
-  const saldo = parseFloat(document.getElementById('card-saldo').value) || 0;
+  const saldoParsed = parseDecimalBR(document.getElementById('card-saldo').value);
+  const saldo = isNaN(saldoParsed) ? 0 : saldoParsed;
   const cor = document.getElementById('card-cor').value;
   const obs = document.getElementById('card-obs').value.trim();
   const fechRaw = parseInt(document.getElementById('card-fechamento')?.value || '', 10);
@@ -11304,6 +11635,9 @@ function handleSaveCard(e) {
   if (!finalId) {
     finalId = 'c_' + Date.now();
   }
+
+  const prevCard = dbState.cards.find((c) => c.id === finalId);
+  const wasActive = prevCard ? prevCard.status === 'ativo' : true;
 
   const cardObj = {
     id: finalId,
@@ -11328,49 +11662,52 @@ function handleSaveCard(e) {
   // Lançar faturas em aberto parceladas (ex: Inter 12x de R$ 282,23)
   const hasInstallments = document.getElementById('card-has-installments')?.checked;
   if (hasInstallments) {
-    const instVal = parseFloat(document.getElementById('card-installments-val')?.value || '0');
+    const instVal = parseDecimalBR(document.getElementById('card-installments-val')?.value || '');
     const instQty = parseInt(document.getElementById('card-installments-qty')?.value || '12', 10);
     const instStart = document.getElementById('card-installments-start')?.value || currentMonth;
     const instDesc = document.getElementById('card-installments-desc')?.value.trim();
-    const instCat = document.getElementById('card-installments-cat')?.value || 'Outros';
+    const instCat = document.getElementById('card-installments-cat')?.value || 'Cartão de Crédito';
 
-    if (instVal > 0 && instQty > 0) {
-      const startIdx = MONTHS_LIST.findIndex((m) => m.id === instStart);
-      const safeStartIdx = startIdx >= 0 ? startIdx : 0;
+    if (!isNaN(instVal) && instVal > 0 && instQty > 0) {
       const todayStr = new Date().toISOString().split('T')[0];
       const parcelaGroup = 'parc_card_' + finalId + '_' + Date.now();
 
       for (let i = 0; i < instQty; i++) {
-        const mIdx = safeStartIdx + i;
-        if (mIdx < MONTHS_LIST.length) {
-          const mId = MONTHS_LIST[mIdx].id;
-          const dueDate = buildDateForMonth(mId, diaVencimento || 10);
-          dbState.transactions.push({
-            id: `tx_card_${Date.now()}_${i + 1}`,
-            tipo: 'despesa',
-            status: 'pendente',
-            valor: instVal,
-            mes: mId,
-            data: todayStr,
-            dataVencimento: dueDate,
-            descricao: `${instDesc || 'Fatura ' + nome} (${i + 1}/${instQty})`,
-            categoria: instCat,
-            responsavel: titular,
-            formaPagamento: finalId,
-            lancadoPor: currentUser,
-            parcelasTotal: instQty,
-            parcelaAtual: i + 1,
-            parcelaId: parcelaGroup
-          });
-        }
+        const mId = getNextMonthString(instStart, i);
+        const dueDate = buildDateForMonth(mId, diaVencimento || 10);
+        dbState.transactions.push({
+          id: `tx_card_${Date.now()}_${i + 1}`,
+          tipo: 'despesa',
+          status: 'pendente',
+          valor: instVal,
+          mes: mId,
+          data: todayStr,
+          dataVencimento: dueDate,
+          descricao: `${instDesc || 'Fatura ' + nome} (${i + 1}/${instQty})`,
+          categoria: instCat,
+          responsavel: titular,
+          formaPagamento: finalId,
+          lancadoPor: currentUser,
+          parcelasTotal: instQty,
+          parcelaAtual: i + 1,
+          parcelaId: parcelaGroup
+        });
       }
       showToast(`Cartão ${nome} salvo e ${instQty} parcelas de ${formatBRL(instVal)} lançadas!`, 'success');
     }
   }
 
+  normalizeCardLinksInDatabase();
   saveDatabase(currentUser);
   closeCardModal();
-  showToast(`Cartão ${nome} salvo com sucesso!`, 'success');
+
+  if (wasActive && status === 'pausado') {
+    showToast(`Cartão ${nome} pausado no Cofre! Faturas removidas das cobranças do Extrato e próximos meses. 🔒`, 'info');
+  } else if (!wasActive && status === 'ativo') {
+    showToast(`Cartão ${nome} reativado! Faturas voltaram para o Extrato e orçamento mensal. 💳`, 'success');
+  } else {
+    showToast(`Cartão ${nome} salvo com sucesso!`, 'success');
+  }
 }
 
 function handleDeleteCard() {
@@ -11381,6 +11718,12 @@ function handleDeleteCard() {
   if (!card) return;
 
   if (confirm(`Deseja realmente remover o cartão "${card.nome}"?`)) {
+    const hasCardTxs = dbState.transactions.some((t) => t.formaPagamento === cardId || getLinkedCardId(t) === cardId);
+    if (hasCardTxs && confirm(`Deseja também remover todas as faturas/parcelas lançadas no cartão "${card.nome}" do Extrato e próximos meses?`)) {
+      dbState.transactions = dbState.transactions.filter(
+        (t) => !(t.formaPagamento === cardId || getLinkedCardId(t) === cardId)
+      );
+    }
     dbState.cards = dbState.cards.filter((c) => c.id !== cardId);
     saveDatabase(currentUser);
     closeCardModal();
@@ -11553,6 +11896,7 @@ function importBackupJSON(event) {
       if (imported && imported.cards && imported.transactions) {
         dbState = imported;
         ensureEmergencyFundSetup();
+        normalizeCardLinksInDatabase();
         saveDatabase(currentUser);
         showToast('Backup importado e sincronizado com sucesso!', 'success');
       } else {
