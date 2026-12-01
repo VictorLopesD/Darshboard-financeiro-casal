@@ -7117,33 +7117,60 @@ function renderDashboardTab() {
       : `Pago: ${formatBRL(cPago)} | A pagar: ${formatBRL(cPend)}`;
   }
 
+  // Calcula Saldo Real Atual (o que já foi RECEBIDO menos o que já foi PAGO no mês)
+  const paymentSnapshot = getMonthPaymentItems(currentMonth);
+  const despesasPagasMes = Math.round(
+    paymentSnapshot.items.reduce((acc, item) => acc + (item.paidAmount || 0), 0) * 100
+  ) / 100;
+  const saldoEmCaixa = Math.round((receitaRecebida - despesasPagasMes) * 100) / 100;
+
   const saldoLivreEl = document.getElementById('kpi-saldo-livre');
-  const saldoLivreCard = document.getElementById('kpi-saldo-livre-card');
+  const saldoCaixaLabelEl = document.getElementById('kpi-saldo-caixa-label');
+  const saldoPrevistoEl = document.getElementById('kpi-saldo-livre-previsto');
   const saldoLivreHint = document.getElementById('kpi-saldo-livre-hint');
   const saldoLivreIcon = document.getElementById('kpi-saldo-livre-icon');
 
-  saldoLivreEl.textContent = formatBRL(saldoLivre);
+  // Valor principal acima (grande): Recebido - Já Pago
+  if (saldoLivreEl) {
+    saldoLivreEl.textContent = formatBRL(saldoEmCaixa);
+    saldoLivreEl.className = saldoEmCaixa >= 0
+      ? 'text-xl sm:text-2xl font-extrabold font-display text-emerald-600 truncate'
+      : 'text-xl sm:text-2xl font-extrabold font-display text-rose-600 truncate';
+  }
+  if (saldoCaixaLabelEl) {
+    saldoCaixaLabelEl.textContent = 'Recebido - Pago';
+    saldoCaixaLabelEl.className = saldoEmCaixa >= 0
+      ? 'block text-[10px] font-bold uppercase tracking-wider text-emerald-600/80'
+      : 'block text-[10px] font-bold uppercase tracking-wider text-rose-500/90';
+  }
+
+  // Valor logo abaixo: Saldo livre do mês se tudo for pago
+  if (saldoPrevistoEl) {
+    saldoPrevistoEl.textContent = formatBRL(saldoLivre);
+    saldoPrevistoEl.className = saldoLivre >= 0
+      ? 'text-xs sm:text-sm font-bold font-display text-slate-600 truncate'
+      : 'text-xs sm:text-sm font-bold font-display text-rose-600 truncate';
+  }
+
   if (saldoLivre >= 0) {
-    saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate';
     if (usadoDaReserva > 0) {
       saldoLivreHint.textContent = `Coberto pela reserva • Resta ${formatBRL(saldoAcumuladoFinal)}`;
-      saldoLivreHint.className = 'text-[11px] text-indigo-600 font-bold mt-1';
+      saldoLivreHint.className = 'text-[10px] text-indigo-600 font-bold truncate max-w-[82%]';
       saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm';
     } else if (cum.enabled && !cum.isBeforeStart && saldoAcumuladoFinal > saldoLivre) {
       saldoLivreHint.textContent = `Acumulado total: ${formatBRL(saldoAcumuladoFinal)}`;
-      saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
+      saldoLivreHint.className = 'text-[10px] text-emerald-600 font-bold truncate max-w-[82%]';
       saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
     } else {
-      saldoLivreHint.textContent = 'Previsão: POSITIVO (+ saldo livre)';
-      saldoLivreHint.className = 'text-[11px] text-emerald-600 font-bold mt-1';
+      saldoLivreHint.textContent = 'Previsão final: POSITIVO';
+      saldoLivreHint.className = 'text-[10px] text-emerald-600 font-bold truncate max-w-[82%]';
       saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm';
     }
   } else {
-    saldoLivreEl.className = 'text-lg sm:text-2xl font-bold font-display text-rose-600 truncate';
     saldoLivreHint.textContent = usadoDaReserva > 0
       ? `Faltam ${formatBRL(Math.abs(saldoLivre))} mesmo após reserva`
-      : 'Alerta: NEGATIVO (no vermelho)';
-    saldoLivreHint.className = 'text-[11px] text-rose-600 font-bold mt-1';
+      : 'Previsão final: NEGATIVO';
+    saldoLivreHint.className = 'text-[10px] text-rose-600 font-bold truncate max-w-[82%]';
     saldoLivreIcon.className = 'w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm';
   }
 
