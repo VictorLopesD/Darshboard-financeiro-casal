@@ -5470,7 +5470,15 @@ function txMatchesRecurringBill(tx, bill, prevDesc = null) {
     return !!(txCardId && txCardId === billCardId);
   }
 
+  // Se a transação é de cartão, não casa com conta fixa não-cartão
+  if (getLinkedCardId(tx)) return false;
+
   if (tx.recurringBillId && tx.recurringBillId === bill.id) return true;
+
+  // Reserva de Emergência casa pela categoria oficial
+  if ((bill.id === 'rec_reserva_emergencia' || isEmergencyCategory(bill.categoria)) && isEmergencyCategory(tx.categoria)) {
+    return true;
+  }
 
   const txDesc = normalizeTextSimple(tx.descricao);
   const candidates = [bill.descricao, prevDesc]
@@ -5478,13 +5486,20 @@ function txMatchesRecurringBill(tx, bill, prevDesc = null) {
     .map((s) => normalizeTextSimple(s));
 
   return candidates.some((bDesc) => {
-    if (!bDesc) return false;
+    if (!bDesc || !txDesc) return false;
     if (txDesc === bDesc) return true;
     // Evita falsos positivos com prefixos genéricos como "fatura " ou "conta "
     if (bDesc.startsWith('fatura ') || bDesc.startsWith('conta ')) {
       return txDesc.includes(bDesc) || bDesc.includes(txDesc);
     }
+    // Casa nos dois sentidos quando o nome mais curto tem pelo menos 4 caracteres (ex: "sueli" <-> "sueli (diarista / faxina)", "das mei" <-> "das mei victor")
+    if (txDesc.length >= 4 && bDesc.includes(txDesc)) return true;
+    if (bDesc.length >= 4 && txDesc.includes(bDesc)) return true;
     if (bDesc.length >= 6 && txDesc.includes(bDesc.slice(0, 8))) return true;
+
+    // Casos específicos de Pets (Ração / Areia dos Gatos)
+    if (bDesc.includes('racao') && txDesc.includes('racao')) return true;
+    if (bDesc.includes('areia') && txDesc.includes('areia')) return true;
     return false;
   });
 }
@@ -8096,6 +8111,106 @@ window.setPaymentsFilter = function(filter) {
   renderPaymentsTab();
 };
 
+/**
+ * Constrói a lista unificada de Contas & Pagamentos diretamente a partir das despesas operacionais
+ * do Extrato do mês (fonte única de verdade: Extrato === Contas & Pagamentos === Dashboard).
+ * - Todas as despesas fora de cartão aparecem com valor, vencimento e status EXATOS do Extrato.
+ * - Cada cartão ATIVO com movimentação no mês aparece consolidado pelo valor líquido (getCardNetSummary).
+ * - Cartões PAUSADOS ficam 100% fora das cobranças.
+ */
+function getMonthPaymentItems(monthId = currentMonth) {
+  const totals = getMonthFinancialTotals(monthId);
+  const opExpenses = totals.monthTxs.filter((tx) => tx.tipo === 'despesa');
+  const recBills = dbState?.recurringBills || [];
+  const items = [];
+
+  // 1. Todas as despesas fora de cartão presentes no Extrato deste mês
+  const nonCardExpenses = opExpenses.filter(
+    (tx) => !getLinkedCardId(tx) && !totals.allCardIds.has(tx.formaPagamento)
+  );
+
+  nonCardExpenses.forEach((tx) => {
+    const matchedRec = recBills.find((rb) => !getRecurringBillCardId(rb) && txMatchesRecurringBill(tx, rb)) || null;
+    const dueDateStr = getTransactionDueDate(tx);
+    const dueDay = parseInt((dueDateStr || '2026-11-10').split('-')[2], 10) || 10;
+    const val = Math.round((parseFloat(tx.valor) || 0) * 100) / 100;
+    const isPaid = tx.status === 'pago' || tx.status === 'recebido';
+
+    items.push({
+      id: `tx:${tx.id}`,
+      kind: 'tx',
+      txId: tx.id,
+      recurringBillId: matchedRec ? matchedRec.id : (tx.recurringBillId || null),
+      cardId: null,
+      descricao: tx.descricao,
+      diaVencimento: dueDay,
+      dueDateStr,
+      valor: val,
+      paidAmount: isPaid ? val : 0,
+      pendingAmount: isPaid ? 0 : val,
+      categoria: tx.categoria || 'Contas de Consumo',
+      responsavel: tx.responsavel || 'Casa',
+      formaPagamento: tx.formaPagamento || 'pix',
+      isPaid,
+      isPartial: false,
+      paidTx: tx,
+      paidDate: isPaid ? (tx.paidAt || tx.data) : null,
+      hasMonthlyOverride: !!(matchedRec && matchedRec.monthlyOverrides && matchedRec.monthlyOverrides[monthId]),
+      parcelasTotal: tx.parcelasTotal || 1,
+      parcelaAtual: tx.parcelaAtual || 1
+    });
+  });
+
+  // 2. Faturas consolidadas de TODOS os cartões ATIVOS com movimentação no mês
+  const activeCards = (dbState?.cards || []).filter((c) => c.status === 'ativo');
+  activeCards.forEach((card) => {
+    const summary = getCardNetSummary(card.id, monthId);
+    if (summary.cardTxs.length === 0 && summary.net <= 0) return;
+
+    const netVal = summary.net;
+    const paidRaw = summary.cardTxs
+      .filter((t) => t.status === 'pago' || t.status === 'recebido')
+      .reduce((acc, t) => acc + (parseFloat(t.valor) || 0), 0);
+    const allPaid = summary.cardTxs.length > 0 && summary.cardTxs.every(
+      (t) => t.status === 'pago' || t.status === 'recebido'
+    );
+    const paidAmount = allPaid ? netVal : Math.min(netVal, Math.round(paidRaw * 100) / 100);
+    const pendingAmount = Math.max(0, Math.round((netVal - paidAmount) * 100) / 100);
+    const isPartial = !allPaid && paidAmount > 0;
+    const latestPaidTx = summary.cardTxs.find((t) => t.status === 'pago' || t.status === 'recebido') || summary.cardTxs[0] || null;
+    const dueDay = card.diaVencimento || 10;
+    const dueDateStr = buildDateForMonth(monthId, dueDay);
+
+    items.push({
+      id: `card:${card.id}`,
+      kind: 'card',
+      txId: latestPaidTx ? latestPaidTx.id : null,
+      recurringBillId: null,
+      cardId: card.id,
+      cardColor: card.cor || '#4f46e5',
+      descricao: `Fatura ${card.nome}`,
+      diaVencimento: dueDay,
+      dueDateStr,
+      valor: netVal,
+      grossValue: summary.gross,
+      deductions: summary.deductions,
+      itemsCount: summary.cardTxs.length,
+      paidAmount,
+      pendingAmount,
+      categoria: 'Cartão de Crédito',
+      responsavel: card.titular || 'Casa',
+      formaPagamento: card.id,
+      isPaid: allPaid,
+      isPartial,
+      paidTx: latestPaidTx,
+      paidDate: allPaid && latestPaidTx ? (latestPaidTx.paidAt || latestPaidTx.data) : null,
+      hasMonthlyOverride: false
+    });
+  });
+
+  return { items, totals };
+}
+
 function renderPaymentsTab() {
   if (!dbState) return;
   if (!dbState.recurringBills || !Array.isArray(dbState.recurringBills)) {
@@ -8118,78 +8233,18 @@ function renderPaymentsTab() {
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   if (monthTitle) monthTitle.textContent = monthObj ? monthObj.label : currentMonth;
 
-  // Lançamentos operacionais do mês atual (cartões pausados ficam isolados no Cofre)
-  const pausedCardIds = getPausedCardIds();
-  const monthTxs = (dbState.transactions || []).filter(
-    (tx) => tx.mes === currentMonth && tx.tipo === 'despesa' && !isPausedCardTransaction(tx, pausedCardIds)
-  );
+  // Fonte única de verdade: todos os itens vêm das despesas operacionais reais do Extrato no mês
+  const { items: bills } = getMonthPaymentItems(currentMonth);
 
-  // Mapeia o status de cada conta fixa para o mês atual (sincronizando faturas com o valor real e status do cartão)
-  const bills = [];
-  dbState.recurringBills.forEach((rawBill) => {
-    const bill = getEffectiveRecurringBill(rawBill, currentMonth);
-    const linkedCardId = getRecurringBillCardId(rawBill);
-
-    if (linkedCardId) {
-      const card = (dbState.cards || []).find((c) => c.id === linkedCardId);
-      // Se o cartão foi pausado ou removido, não cobra mais nas Contas do Mês
-      if (!card || card.status === 'pausado') {
-        return;
-      }
-
-      const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
-      // Se a fatura do cartão neste mês está zerada (sem lançamentos), não exibe pendência fantasma
-      if (cardSummary.cardTxs.length === 0 && cardSummary.net <= 0) {
-        return;
-      }
-
-      const allCardTxsPaid = cardSummary.cardTxs.length > 0 && cardSummary.cardTxs.every(
-        (tx) => tx.status === 'pago' || tx.status === 'recebido'
-      );
-      const latestPaidTx = cardSummary.cardTxs.find((tx) => tx.status === 'pago' || tx.status === 'recebido') || cardSummary.cardTxs[0] || null;
-      const effectiveVal = cardSummary.net;
-
-      bills.push({
-        ...bill,
-        cardId: linkedCardId,
-        diaVencimento: card.diaVencimento || bill.diaVencimento || 10,
-        valor: effectiveVal,
-        categoria: 'Cartão de Crédito',
-        responsavel: card.titular || bill.responsavel,
-        formaPagamento: linkedCardId,
-        isPaid: allCardTxsPaid,
-        paidTx: latestPaidTx,
-        paidAmount: effectiveVal,
-        paidDate: allCardTxsPaid && latestPaidTx ? (latestPaidTx.paidAt || latestPaidTx.data) : null
-      });
-      return;
-    }
-
-    // Contas fixas comuns (não-cartão): procura transação correspondente no mês
-    const paidTx = monthTxs.find((tx) => txMatchesRecurringBill(tx, bill, rawBill.descricao));
-
-    const isPaid = !!(paidTx && (paidTx.status === 'pago' || paidTx.status === 'recebido'));
-    const paidAmount = (paidTx && isPaid) ? paidTx.valor : bill.valor;
-    const paidDate = (paidTx && isPaid) ? (paidTx.paidAt || paidTx.data) : null;
-
-    bills.push({
-      ...bill,
-      isPaid,
-      paidTx,
-      paidAmount,
-      paidDate
-    });
-  });
-
-  // Cálculos de Totais e Progresso
+  // Cálculos de Totais e Progresso (idênticos ao centavo ao Extrato e ao Dashboard)
   const totalBills = bills.length;
   const paidCount = bills.filter((b) => b.isPaid).length;
   const pendingCount = totalBills - paidCount;
   const percent = totalBills > 0 ? Math.round((paidCount / totalBills) * 100) : 0;
 
-  const totalForeseen = bills.reduce((acc, b) => acc + (b.isPaid ? b.paidAmount : b.valor), 0);
-  const totalPaid = bills.filter((b) => b.isPaid).reduce((acc, b) => acc + b.paidAmount, 0);
-  const totalPending = bills.filter((b) => !b.isPaid).reduce((acc, b) => acc + b.valor, 0);
+  const totalForeseen = Math.round(bills.reduce((acc, b) => acc + b.valor, 0) * 100) / 100;
+  const totalPaid = Math.round(bills.reduce((acc, b) => acc + b.paidAmount, 0) * 100) / 100;
+  const totalPending = Math.round(bills.reduce((acc, b) => acc + b.pendingAmount, 0) * 100) / 100;
 
   if (progressText) progressText.textContent = `${paidCount} de ${totalBills} contas pagas (${percent}%)`;
   if (progressBar) progressBar.style.width = `${percent}%`;
@@ -8240,13 +8295,41 @@ function renderPaymentsTab() {
 
   // Ordena: Reserva de Emergência SEMPRE primeiro, depois por dia de vencimento
   filteredBills.sort((a, b) => {
-    const aEmg = (a.id === 'rec_reserva_emergencia' || isEmergencyCategory(a.categoria)) ? 0 : 1;
-    const bEmg = (b.id === 'rec_reserva_emergencia' || isEmergencyCategory(b.categoria)) ? 0 : 1;
+    const aEmg = isEmergencyCategory(a.categoria) ? 0 : 1;
+    const bEmg = isEmergencyCategory(b.categoria) ? 0 : 1;
     if (aEmg !== bEmg) return aEmg - bEmg;
     return (a.diaVencimento || 0) - (b.diaVencimento || 0);
   });
 
-  if (filteredBills.length === 0) {
+  // Sugestão opcional da Reserva de Emergência (quando ainda não foi lançada no Extrato do mês)
+  const emgCfg = getEmergencyFundConfig();
+  const hasEmergencyInMonth = bills.some((b) => isEmergencyCategory(b.categoria));
+  let emergencySuggestionHtml = '';
+  if (!hasEmergencyInMonth && !emgCfg.recurringDismissed && currentPaymentsFilter !== 'paid' && (respFilter === 'all' || respFilter === 'Casa')) {
+    const suggestedVal = parseFloat(emgCfg.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED;
+    emergencySuggestionHtml = `
+      <div class="p-3.5 sm:p-4 bg-emerald-50/70 rounded-2xl border border-dashed border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 text-sm">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-600 text-white">Pague-se Primeiro</span>
+              <h4 class="font-bold text-sm text-emerald-950">Reserva de Emergência (Sugestão: ${formatBRL(suggestedVal)})</h4>
+            </div>
+            <p class="text-xs text-emerald-800/80 mt-0.5">Ainda não lançada no Extrato deste mês — clique para lançar e já sincronizar com o Extrato.</p>
+          </div>
+        </div>
+        <button type="button" onclick="quickSaveEmergencyContribution()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-piggy-bank"></i>
+          <span>Guardar ${formatBRL(suggestedVal)}</span>
+        </button>
+      </div>
+    `;
+  }
+
+  if (filteredBills.length === 0 && !emergencySuggestionHtml) {
     container.innerHTML = '';
     if (emptyState) emptyState.classList.remove('hidden');
     return;
@@ -8255,24 +8338,20 @@ function renderPaymentsTab() {
   if (emptyState) emptyState.classList.add('hidden');
 
   const today = new Date();
-  const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-  const isViewingThisMonth = currentMonth === currentYearMonth;
-  const todayDate = today.getDate();
+  const todayStr = today.toISOString().split('T')[0];
 
-  let html = '';
+  let html = emergencySuggestionHtml;
   filteredBills.forEach((b) => {
-    // Status visual de vencimento
+    // Status visual de vencimento (mesma regra do Extrato)
     let dueBadge = '';
     if (b.isPaid) {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800"><i class="fa-solid fa-check"></i> Pago</span>`;
-    } else if (isViewingThisMonth) {
-      if (todayDate > b.diaVencimento) {
-        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800"><i class="fa-solid fa-triangle-exclamation"></i> Venceu dia ${b.diaVencimento}</span>`;
-      } else if (todayDate === b.diaVencimento) {
-        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 animate-pulse"><i class="fa-solid fa-bell"></i> Vence Hoje (dia ${b.diaVencimento})</span>`;
-      } else {
-        dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">Vence dia ${b.diaVencimento}</span>`;
-      }
+    } else if (b.isPartial) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800"><i class="fa-solid fa-circle-half-stroke"></i> Parcial (${formatBRL(b.paidAmount)} pago)</span>`;
+    } else if (b.dueDateStr && b.dueDateStr < todayStr) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800"><i class="fa-solid fa-triangle-exclamation"></i> Venceu dia ${b.diaVencimento}</span>`;
+    } else if (b.dueDateStr && b.dueDateStr === todayStr) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 animate-pulse"><i class="fa-solid fa-bell"></i> Vence Hoje (dia ${b.diaVencimento})</span>`;
     } else {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">Vence dia ${b.diaVencimento}</span>`;
     }
@@ -8280,17 +8359,21 @@ function renderPaymentsTab() {
     // Ícone da categoria
     let catIcon = 'fa-file-invoice-dollar';
     let catColor = 'bg-indigo-50 text-indigo-600';
-    const isEmergencyBill = b.id === 'rec_reserva_emergencia' || isEmergencyCategory(b.categoria);
+    const isEmergencyBill = isEmergencyCategory(b.categoria);
+    const isCardBill = b.kind === 'card';
     if (isEmergencyBill) {
       catIcon = 'fa-shield-halved';
       catColor = 'bg-emerald-100 text-emerald-700';
+    } else if (isCardBill) {
+      catIcon = 'fa-credit-card';
+      catColor = 'bg-indigo-100 text-indigo-700';
     } else if (b.categoria === 'Moradia') {
       catIcon = 'fa-house';
       catColor = 'bg-blue-50 text-blue-600';
     } else if (b.categoria === 'Contas de Consumo') {
       catIcon = 'fa-bolt';
       catColor = 'bg-amber-50 text-amber-600';
-    } else if (b.categoria === 'Pets / Gatos') {
+    } else if ((b.categoria || '').includes('Pets') || (b.categoria || '').includes('Gatos')) {
       catIcon = 'fa-cat';
       catColor = 'bg-purple-50 text-purple-600';
     } else if (b.categoria === 'Lazer') {
@@ -8299,16 +8382,31 @@ function renderPaymentsTab() {
     } else if (b.categoria === 'Saúde') {
       catIcon = 'fa-heart-pulse';
       catColor = 'bg-rose-50 text-rose-600';
+    } else if (b.categoria === 'Transporte') {
+      catIcon = 'fa-car';
+      catColor = 'bg-sky-50 text-sky-600';
     }
 
     // Badge do responsável
-    let respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">${b.responsavel || 'Casa'}</span>`;
+    let respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">${escapeHTML(b.responsavel || 'Casa')}</span>`;
     if (b.responsavel === 'Victor') {
       respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/50">Victor</span>`;
     } else if (b.responsavel === 'Rafaela') {
       respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200/50">Rafaela</span>`;
     } else if (b.responsavel === 'Gatos') {
       respBadge = `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/50">Gatos 🐾</span>`;
+    }
+
+    // Badges extras (parcela ou abatimento de terceiros no cartão)
+    let extraMetaBadge = '';
+    if (isCardBill && b.itemsCount > 1) {
+      extraMetaBadge += `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">${b.itemsCount} lançamentos</span>`;
+    }
+    if (isCardBill && b.deductions > 0) {
+      extraMetaBadge += `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Abatido terc.: -${formatBRL(b.deductions)}</span>`;
+    }
+    if (!isCardBill && b.parcelasTotal > 1) {
+      extraMetaBadge += `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">${b.parcelaAtual}/${b.parcelasTotal}</span>`;
     }
 
     // Botão de ação (Validar vs Pago)
@@ -8318,11 +8416,11 @@ function renderPaymentsTab() {
         <div class="flex items-center gap-2">
           <div class="text-right">
             <span class="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-xl inline-flex items-center gap-1.5 shadow-2xs">
-              <i class="fa-solid fa-circle-check text-emerald-600"></i> No Extrato
+              <i class="fa-solid fa-circle-check text-emerald-600"></i> Pago no Extrato
             </span>
             <p class="text-[10px] text-slate-400 mt-0.5">${b.paidDate ? formatDateBr(b.paidDate) : ''}</p>
           </div>
-          <button type="button" onclick="undoBillPayment('${b.id}', '${b.paidTx ? b.paidTx.id : ''}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center shrink-0" title="Desfazer validação e remover do extrato">
+          <button type="button" onclick="undoBillPayment('${b.id}', '${b.txId || ''}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center shrink-0" title="Voltar para Pendente no Extrato">
             <i class="fa-solid fa-rotate-left text-xs"></i>
           </button>
         </div>
@@ -8332,6 +8430,44 @@ function renderPaymentsTab() {
         <button type="button" onclick="openConfirmBillPaymentModal('${b.id}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 whitespace-nowrap">
           <i class="fa-solid fa-check"></i>
           <span>Validar Pagamento</span>
+        </button>
+      `;
+    }
+
+    // Botões de editar e excluir sempre sincronizados com o Extrato e Cartões
+    let editBtnHtml = '';
+    let deleteBtnHtml = '';
+    if (isCardBill) {
+      editBtnHtml = `
+        <button type="button" onclick="openInvoiceEditModal('${b.cardId}', '${currentMonth}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Ajustar fatura deste cartão">
+          <i class="fa-solid fa-pen text-xs"></i>
+        </button>
+      `;
+      deleteBtnHtml = `
+        <button type="button" onclick="openCardModal('${b.cardId}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-amber-600 hover:bg-amber-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Editar ou pausar cartão no Cofre">
+          <i class="fa-solid fa-sliders text-xs"></i>
+        </button>
+      `;
+    } else if (b.recurringBillId) {
+      editBtnHtml = `
+        <button type="button" onclick="openRecurringBillModal('${b.recurringBillId}', '${b.txId}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Editar conta fixa (atualiza Extrato)">
+          <i class="fa-solid fa-pen text-xs"></i>
+        </button>
+      `;
+      deleteBtnHtml = `
+        <button type="button" onclick="deleteRecurringBill('${b.recurringBillId}', '${b.txId}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Excluir conta fixa do Extrato e próximos meses">
+          <i class="fa-solid fa-trash text-xs"></i>
+        </button>
+      `;
+    } else {
+      editBtnHtml = `
+        <button type="button" onclick="openTransactionModal(null, '${b.txId}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Editar lançamento no Extrato">
+          <i class="fa-solid fa-pen text-xs"></i>
+        </button>
+      `;
+      deleteBtnHtml = `
+        <button type="button" onclick="confirmDeleteTransaction('${b.txId}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Excluir lançamento do Extrato">
+          <i class="fa-solid fa-trash text-xs"></i>
         </button>
       `;
     }
@@ -8348,31 +8484,28 @@ function renderPaymentsTab() {
               <h4 class="font-bold text-sm text-slate-900 truncate">${escapeHTML(b.descricao)}</h4>
               ${dueBadge}
               ${respBadge}
+              ${extraMetaBadge}
               ${b.hasMonthlyOverride ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Ajustado neste mês</span>' : ''}
             </div>
             <div class="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
               <span>Vencimento: Dia <strong>${b.diaVencimento}</strong></span>
               <span>•</span>
-              <span>Categoria: ${b.categoria}</span>
+              <span>Categoria: ${escapeHTML(b.categoria)}</span>
             </div>
           </div>
         </div>
 
         <div class="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap sm:flex-nowrap">
           <div class="text-left sm:text-right">
-            <p class="text-[10px] text-slate-400 uppercase font-medium leading-none">${b.isPaid ? 'Valor Pago' : 'Valor Previsto'}</p>
+            <p class="text-[10px] text-slate-400 uppercase font-medium leading-none">${b.isPaid ? 'Valor Pago' : 'Valor no Extrato'}</p>
             <p class="text-base font-extrabold ${b.isPaid ? 'text-emerald-700' : 'text-slate-900'} mt-0.5">
-              ${formatBRL(b.isPaid ? b.paidAmount : b.valor)}
+              ${formatBRL(b.valor)}
             </p>
           </div>
           <div class="flex items-center gap-1.5">
             ${actionHtml}
-            <button type="button" onclick="openRecurringBillModal('${b.id}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Editar conta fixa">
-              <i class="fa-solid fa-pen text-xs"></i>
-            </button>
-            <button type="button" onclick="deleteRecurringBill('${b.id}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center justify-center shrink-0" title="Excluir conta fixa dos pagamentos recorrentes">
-              <i class="fa-solid fa-trash text-xs"></i>
-            </button>
+            ${editBtnHtml}
+            ${deleteBtnHtml}
           </div>
         </div>
       </div>
@@ -8385,16 +8518,47 @@ function renderPaymentsTab() {
 /**
  * Abre o modal para validar e confirmar o pagamento de uma conta
  */
-window.openConfirmBillPaymentModal = function(billId) {
-  if (!dbState || !dbState.recurringBills) return;
-  const rawBill = dbState.recurringBills.find((b) => b.id === billId);
-  if (!rawBill) return;
-  const bill = getEffectiveRecurringBill(rawBill, currentMonth);
-  const linkedCardId = getRecurringBillCardId(rawBill);
-  let effectiveValor = bill.valor;
-  if (linkedCardId) {
-    const summary = getCardNetSummary(linkedCardId, currentMonth);
-    if (summary.cardTxs.length > 0) effectiveValor = summary.net;
+window.openConfirmBillPaymentModal = function(itemKey) {
+  if (!dbState) return;
+
+  let desc = 'Pagamento de Conta';
+  let effectiveValor = 0;
+  let method = 'pix';
+  let resp = 'Casa';
+
+  if (String(itemKey).startsWith('tx:')) {
+    const txId = String(itemKey).slice(3);
+    const tx = (dbState.transactions || []).find((t) => t.id === txId);
+    if (!tx) return;
+    desc = tx.descricao;
+    effectiveValor = parseFloat(tx.valor) || 0;
+    method = (tx.formaPagamento === 'pix' || tx.formaPagamento === 'dinheiro') ? tx.formaPagamento : 'pix';
+    resp = tx.responsavel || 'Casa';
+  } else if (String(itemKey).startsWith('card:')) {
+    const cardId = String(itemKey).slice(5);
+    const card = (dbState.cards || []).find((c) => c.id === cardId);
+    if (!card) return;
+    const summary = getCardNetSummary(cardId, currentMonth);
+    desc = `Fatura ${card.nome}`;
+    effectiveValor = summary.net;
+    method = 'pix';
+    resp = card.titular || 'Casa';
+  } else {
+    const rawBill = (dbState.recurringBills || []).find((b) => b.id === itemKey);
+    if (!rawBill) return;
+    const bill = getEffectiveRecurringBill(rawBill, currentMonth);
+    const linkedCardId = getRecurringBillCardId(rawBill);
+    desc = bill.descricao;
+    effectiveValor = bill.valor;
+    if (linkedCardId) {
+      const summary = getCardNetSummary(linkedCardId, currentMonth);
+      if (summary.cardTxs.length > 0) effectiveValor = summary.net;
+    } else {
+      const existingTx = findMatchingTxForBill(bill, currentMonth, rawBill.descricao);
+      if (existingTx) effectiveValor = parseFloat(existingTx.valor) || effectiveValor;
+    }
+    method = linkedCardId ? 'pix' : (bill.formaPagamento || 'pix');
+    resp = bill.responsavel || 'Casa';
   }
 
   const modal = document.getElementById('modal-validate-payment');
@@ -8406,12 +8570,12 @@ window.openConfirmBillPaymentModal = function(billId) {
   const respSelect = document.getElementById('val-bill-resp');
   const monthLabel = document.getElementById('val-bill-month-label');
 
-  if (idInput) idInput.value = bill.id;
-  if (descInput) descInput.value = bill.descricao;
+  if (idInput) idInput.value = itemKey;
+  if (descInput) descInput.value = desc;
   if (amountInput) amountInput.value = formatInputDecimalBR(effectiveValor);
   if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
-  if (methodSelect) methodSelect.value = linkedCardId ? 'pix' : (bill.formaPagamento || 'pix');
-  if (respSelect) respSelect.value = bill.responsavel || 'Casa';
+  if (methodSelect) methodSelect.value = method;
+  if (respSelect) respSelect.value = resp;
 
   const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   if (monthLabel) monthLabel.textContent = mObj ? mObj.label : currentMonth;
@@ -8425,29 +8589,95 @@ window.closeValidatePaymentModal = function() {
 };
 
 /**
- * Confirma o pagamento e insere ou atualiza a despesa automaticamente no extrato do mês
+ * Confirma o pagamento e atualiza diretamente a despesa correspondente no Extrato do mês
  */
 window.handleConfirmValidatePayment = function(e) {
   e.preventDefault();
 
-  const billId = document.getElementById('val-bill-id').value;
+  const itemKey = document.getElementById('val-bill-id').value;
   const valor = parseDecimalBR(document.getElementById('val-bill-amount').value);
   const data = document.getElementById('val-bill-date').value;
   const formaPagamento = document.getElementById('val-bill-payment-method').value;
   const responsavel = document.getElementById('val-bill-resp').value;
 
-  if (!billId || isNaN(valor) || valor <= 0) {
+  if (!itemKey || isNaN(valor) || valor <= 0) {
     showToast('Informe um valor de pagamento válido (ex: 150,75)!', 'warning');
     return;
   }
 
+  // Caso 1: Validação direta de transação do Extrato (tx:<id>)
+  if (String(itemKey).startsWith('tx:')) {
+    const txId = String(itemKey).slice(3);
+    const tx = (dbState.transactions || []).find((t) => t.id === txId);
+    if (!tx) return;
+
+    tx.status = 'pago';
+    tx.valor = valor;
+    tx.paidAt = data;
+    tx.data = data;
+    tx.dataVencimento = tx.dataVencimento || buildDateForMonth(currentMonth, 10);
+    tx.formaPagamento = formaPagamento;
+    tx.responsavel = responsavel;
+    tx.lancadoPor = currentUser;
+
+    saveDatabase(currentUser);
+    closeValidatePaymentModal();
+    showToast(`Pagamento de "${tx.descricao}" (${formatBRL(valor)}) validado no Extrato! 🎉`, 'success');
+    return;
+  }
+
+  // Caso 2: Validação de Fatura Consolidada de Cartão Ativo (card:<id>)
+  if (String(itemKey).startsWith('card:')) {
+    const cardId = String(itemKey).slice(5);
+    const card = (dbState.cards || []).find((c) => c.id === cardId);
+    const cardSummary = getCardNetSummary(cardId, currentMonth);
+    const cardDesc = card ? `Fatura ${card.nome}` : 'Fatura Cartão';
+
+    if (cardSummary.cardTxs.length > 0) {
+      cardSummary.cardTxs.forEach((tx) => {
+        tx.status = 'pago';
+        tx.paidAt = data;
+        tx.formaPagamento = cardId;
+        tx.lancadoPor = currentUser;
+      });
+      if (cardSummary.cardTxs.length === 1 && cardSummary.deductions === 0) {
+        cardSummary.cardTxs[0].valor = valor;
+      }
+    } else {
+      const dueDate = buildDateForMonth(currentMonth, (card && card.diaVencimento) || 10);
+      dbState.transactions.push({
+        id: `tx_fat_${cardId}_${currentMonth}_${Date.now()}`,
+        tipo: 'despesa',
+        status: 'pago',
+        valor: valor,
+        mes: currentMonth,
+        data: data,
+        dataVencimento: dueDate,
+        paidAt: data,
+        descricao: cardDesc,
+        categoria: 'Cartão de Crédito',
+        responsavel: responsavel,
+        formaPagamento: cardId,
+        lancadoPor: currentUser,
+        parcelasTotal: 1,
+        parcelaAtual: 1
+      });
+    }
+
+    saveDatabase(currentUser);
+    closeValidatePaymentModal();
+    showToast(`${cardDesc} (${formatBRL(valor)}) marcada como paga no Extrato! 🎉`, 'success');
+    return;
+  }
+
+  // Caso 3: Compatibilidade com IDs antigos de recurringBills
+  const billId = itemKey;
   const rawBill = (dbState.recurringBills || []).find((b) => b.id === billId);
   const bill = rawBill ? getEffectiveRecurringBill(rawBill, currentMonth) : null;
   const descricao = bill ? bill.descricao : 'Pagamento de Conta';
   const categoria = bill ? bill.categoria : 'Contas de Consumo';
   const linkedCardId = getRecurringBillCardId(rawBill);
 
-  // Caso especial: conta vinculada a cartão de crédito -> preserva formaPagamento = linkedCardId e marca fatura paga!
   if (linkedCardId) {
     const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
     if (cardSummary.cardTxs.length > 0) {
@@ -8457,42 +8687,17 @@ window.handleConfirmValidatePayment = function(e) {
         tx.formaPagamento = linkedCardId;
         tx.lancadoPor = currentUser;
       });
-      // Se havia apenas 1 lançamento consolidado da fatura e o usuário ajustou o valor pago, atualiza o valor também
       if (cardSummary.cardTxs.length === 1 && cardSummary.deductions === 0) {
         cardSummary.cardTxs[0].valor = valor;
       }
-    } else {
-      const card = (dbState.cards || []).find((c) => c.id === linkedCardId);
-      const dueDate = buildDateForMonth(currentMonth, (card && card.diaVencimento) || (bill ? bill.diaVencimento : 10));
-      dbState.transactions.push({
-        id: `tx_fat_${linkedCardId}_${currentMonth}_${Date.now()}`,
-        tipo: 'despesa',
-        status: 'pago',
-        valor: valor,
-        mes: currentMonth,
-        data: data,
-        dataVencimento: dueDate,
-        paidAt: data,
-        descricao: card ? `Fatura ${card.nome}` : descricao,
-        categoria: 'Cartão de Crédito',
-        responsavel: responsavel,
-        formaPagamento: linkedCardId,
-        lancadoPor: currentUser,
-        recurringBillId: billId,
-        parcelasTotal: 1,
-        parcelaAtual: 1
-      });
     }
-
     saveDatabase(currentUser);
     closeValidatePaymentModal();
     showToast(`Fatura "${descricao}" (${formatBRL(valor)}) marcada como paga no Extrato! 🎉`, 'success');
     return;
   }
 
-  // Verifica se já existe lançamento pendente correspondente neste mês para evitar duplicação
   const existingTx = bill ? findMatchingTxForBill(bill, currentMonth, rawBill?.descricao) : null;
-
   if (existingTx) {
     existingTx.status = 'pago';
     existingTx.valor = valor;
@@ -8504,8 +8709,7 @@ window.handleConfirmValidatePayment = function(e) {
     existingTx.recurringBillId = billId;
     existingTx.lancadoPor = currentUser;
   } else {
-    // Cria a transação no extrato já confirmada como paga
-    const newTx = {
+    dbState.transactions.push({
       id: 'tx_pay_' + Date.now(),
       tipo: 'despesa',
       status: 'pago',
@@ -8522,27 +8726,48 @@ window.handleConfirmValidatePayment = function(e) {
       recurringBillId: billId,
       parcelasTotal: 1,
       parcelaAtual: 1
-    };
-    dbState.transactions.push(newTx);
+    });
   }
 
   saveDatabase(currentUser);
   closeValidatePaymentModal();
-
   showToast(`Pagamento de "${descricao}" (${formatBRL(valor)}) validado no Extrato! 🎉`, 'success');
 };
 
 /**
- * Desfaz a validação de pagamento e remove o registro do extrato
+ * Desfaz a validação de pagamento e volta o status para Pendente no Extrato
  */
-window.undoBillPayment = function(billId, txId) {
-  if (!confirm('Deseja desfazer a validação deste pagamento?')) {
+window.undoBillPayment = function(itemKey, txId = '') {
+  if (!confirm('Deseja desfazer a validação deste pagamento e voltar para Pendente no Extrato?')) {
     return;
   }
 
-  const rawBill = (dbState.recurringBills || []).find((b) => b.id === billId);
-  const linkedCardId = getRecurringBillCardId(rawBill);
+  if (String(itemKey).startsWith('card:')) {
+    const cardId = String(itemKey).slice(5);
+    const cardSummary = getCardNetSummary(cardId, currentMonth);
+    cardSummary.cardTxs.forEach((tx) => {
+      tx.status = 'pendente';
+      delete tx.paidAt;
+    });
+    saveDatabase(currentUser);
+    showToast('Pagamento da fatura desfeito no Extrato.', 'info');
+    return;
+  }
 
+  if (String(itemKey).startsWith('tx:')) {
+    const targetId = String(itemKey).slice(3);
+    const targetTx = (dbState.transactions || []).find((t) => t.id === targetId);
+    if (targetTx) {
+      targetTx.status = 'pendente';
+      delete targetTx.paidAt;
+    }
+    saveDatabase(currentUser);
+    showToast('Pagamento voltou para Pendente no Extrato.', 'info');
+    return;
+  }
+
+  const rawBill = (dbState.recurringBills || []).find((b) => b.id === itemKey);
+  const linkedCardId = getRecurringBillCardId(rawBill);
   if (linkedCardId) {
     const cardSummary = getCardNetSummary(linkedCardId, currentMonth);
     cardSummary.cardTxs.forEach((tx) => {
@@ -8556,15 +8781,11 @@ window.undoBillPayment = function(billId, txId) {
 
   const targetTx = txId
     ? dbState.transactions.find((t) => t.id === txId)
-    : dbState.transactions.find((t) => t.mes === currentMonth && t.recurringBillId === billId);
+    : dbState.transactions.find((t) => t.mes === currentMonth && t.recurringBillId === itemKey);
 
   if (targetTx) {
-    if (String(targetTx.id).startsWith('tx_pay_')) {
-      dbState.transactions = dbState.transactions.filter((t) => t.id !== targetTx.id);
-    } else {
-      targetTx.status = 'pendente';
-      delete targetTx.paidAt;
-    }
+    targetTx.status = 'pendente';
+    delete targetTx.paidAt;
   }
 
   saveDatabase(currentUser);
@@ -8572,9 +8793,9 @@ window.undoBillPayment = function(billId, txId) {
 };
 
 /**
- * Gestão de Contas Recorrentes (Nova Conta Fixa / Editar / Excluir)
+ * Gestão de Contas Recorrentes (Nova Conta Fixa / Editar / Excluir) — sempre sincronizada com o Extrato
  */
-window.openRecurringBillModal = function(billIdToEdit = null) {
+window.openRecurringBillModal = function(billIdToEdit = null, linkedTxId = null) {
   const modal = document.getElementById('modal-recurring-bill');
   const title = document.getElementById('recurring-modal-title');
   const idInput = document.getElementById('rec-bill-id');
@@ -8588,14 +8809,23 @@ window.openRecurringBillModal = function(billIdToEdit = null) {
   if (billIdToEdit) {
     const rawBill = (dbState?.recurringBills || []).find((b) => b.id === billIdToEdit);
     const bill = rawBill ? getEffectiveRecurringBill(rawBill, currentMonth) : null;
+    const tx = linkedTxId
+      ? (dbState?.transactions || []).find((t) => t.id === linkedTxId)
+      : (bill ? findMatchingTxForBill(bill, currentMonth, rawBill?.descricao) : null);
+
     if (bill) {
+      const effectiveVal = tx ? parseFloat(tx.valor) : bill.valor;
+      const effectiveDay = tx
+        ? (parseInt((getTransactionDueDate(tx) || '2026-11-10').split('-')[2], 10) || bill.diaVencimento || 10)
+        : (bill.diaVencimento || 10);
+
       if (title) title.textContent = 'Editar Conta Fixa Recorrente';
       if (idInput) idInput.value = bill.id;
-      if (descInput) descInput.value = bill.descricao;
-      if (dayInput) dayInput.value = bill.diaVencimento || 10;
-      if (amountInput) amountInput.value = bill.valor !== undefined ? formatInputDecimalBR(bill.valor) : '';
-      if (catSelect) catSelect.value = bill.categoria || 'Moradia';
-      if (respSelect) respSelect.value = bill.responsavel || 'Casa';
+      if (descInput) descInput.value = tx ? tx.descricao : bill.descricao;
+      if (dayInput) dayInput.value = effectiveDay;
+      if (amountInput) amountInput.value = effectiveVal !== undefined ? formatInputDecimalBR(effectiveVal) : '';
+      if (catSelect) catSelect.value = (tx && tx.categoria) || bill.categoria || 'Moradia';
+      if (respSelect) respSelect.value = (tx && tx.responsavel) || bill.responsavel || 'Casa';
       if (btnDelete) btnDelete.classList.remove('hidden');
     }
   } else {
@@ -8619,6 +8849,7 @@ window.closeRecurringBillModal = function() {
 
 /**
  * Aplica alterações de uma conta fixa conforme escopo escolhido (only_current | from_current | all_months)
+ * garantindo que o Extrato reflita exatamente o mesmo valor e vencimento.
  */
 function applyRecurringBillUpdateWithScope(billId, newData, scope) {
   const idx = (dbState.recurringBills || []).findIndex((b) => b.id === billId);
@@ -8627,6 +8858,39 @@ function applyRecurringBillUpdateWithScope(billId, newData, scope) {
   const bill = dbState.recurringBills[idx];
   const prevDesc = bill.descricao;
   const prevEffective = getEffectiveRecurringBill(bill, currentMonth);
+
+  const upsertMonthTx = (targetMonthId) => {
+    const existing = findMatchingTxForBill(bill, targetMonthId, prevEffective?.descricao || prevDesc);
+    const newDate = buildDateForMonth(targetMonthId, newData.diaVencimento);
+    if (existing) {
+      existing.descricao = newData.descricao;
+      existing.valor = newData.valor;
+      existing.categoria = newData.categoria;
+      existing.responsavel = newData.responsavel;
+      existing.data = newDate;
+      existing.dataVencimento = newDate;
+      existing.recurringBillId = bill.id;
+      return true;
+    }
+    dbState.transactions.push({
+      id: `tx_rec_${bill.id}_${targetMonthId}_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      tipo: 'despesa',
+      status: 'pendente',
+      valor: newData.valor,
+      mes: targetMonthId,
+      data: newDate,
+      dataVencimento: newDate,
+      descricao: newData.descricao,
+      categoria: newData.categoria,
+      responsavel: newData.responsavel,
+      formaPagamento: bill.formaPagamento || 'pix',
+      lancadoPor: currentUser,
+      recurringBillId: bill.id,
+      parcelasTotal: 1,
+      parcelaAtual: 1
+    });
+    return true;
+  };
 
   if (scope === 'only_current') {
     if (!bill.monthlyOverrides) bill.monthlyOverrides = {};
@@ -8638,28 +8902,16 @@ function applyRecurringBillUpdateWithScope(billId, newData, scope) {
       responsavel: newData.responsavel
     };
 
-    // Atualiza lançamento correspondente apenas no mês atual, se existir
-    const tx = findMatchingTxForBill(bill, currentMonth, prevEffective?.descricao || prevDesc);
-    if (tx) {
-      tx.descricao = newData.descricao;
-      tx.valor = newData.valor;
-      tx.categoria = newData.categoria;
-      tx.responsavel = newData.responsavel;
-      const newDate = buildDateForMonth(currentMonth, newData.diaVencimento);
-      tx.data = newDate;
-      tx.dataVencimento = newDate;
-      tx.recurringBillId = bill.id;
-    }
+    upsertMonthTx(currentMonth);
 
     saveDatabase(currentUser);
     closeRecurringBillModal();
     const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
-    showToast(`Conta "${newData.descricao}" atualizada apenas em ${mObj ? mObj.short : currentMonth}!`, 'success');
+    showToast(`Conta "${newData.descricao}" atualizada no Extrato e Contas apenas em ${mObj ? mObj.short : currentMonth}!`, 'success');
     return;
   }
 
   if (scope === 'from_current') {
-    // Preserva os meses anteriores a currentMonth com os valores antigos
     if (!bill.monthlyOverrides) bill.monthlyOverrides = {};
     MONTHS_LIST.forEach((m) => {
       if (m.id < currentMonth && !bill.monthlyOverrides[m.id]) {
@@ -8680,26 +8932,17 @@ function applyRecurringBillUpdateWithScope(billId, newData, scope) {
       ...newData
     };
 
-    // Atualiza lançamentos correspondentes do mês atual em diante
     let updatedTxs = 0;
-    (dbState.transactions || []).forEach((tx) => {
-      if (tx.mes >= currentMonth && txMatchesRecurringBill(tx, bill, prevDesc)) {
-        tx.descricao = newData.descricao;
-        tx.valor = newData.valor;
-        tx.categoria = newData.categoria;
-        tx.responsavel = newData.responsavel;
-        const newDate = buildDateForMonth(tx.mes, newData.diaVencimento);
-        tx.data = newDate;
-        tx.dataVencimento = newDate;
-        tx.recurringBillId = bill.id;
-        updatedTxs++;
+    MONTHS_LIST.forEach((m) => {
+      if (m.id >= currentMonth) {
+        if (upsertMonthTx(m.id)) updatedTxs++;
       }
     });
 
     saveDatabase(currentUser);
     closeRecurringBillModal();
     const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
-    showToast(`Conta "${newData.descricao}" replicada de ${mObj ? mObj.short : currentMonth} em diante (${updatedTxs} meses atualizados)!`, 'success');
+    showToast(`Conta "${newData.descricao}" replicada no Extrato e Contas de ${mObj ? mObj.short : currentMonth} em diante (${updatedTxs} meses)!`, 'success');
     return;
   }
 
@@ -8711,23 +8954,27 @@ function applyRecurringBillUpdateWithScope(billId, newData, scope) {
   };
 
   let updatedTxs = 0;
-  (dbState.transactions || []).forEach((tx) => {
-    if (txMatchesRecurringBill(tx, bill, prevDesc)) {
-      tx.descricao = newData.descricao;
-      tx.valor = newData.valor;
-      tx.categoria = newData.categoria;
-      tx.responsavel = newData.responsavel;
-      const newDate = buildDateForMonth(tx.mes || currentMonth, newData.diaVencimento);
-      tx.data = newDate;
-      tx.dataVencimento = newDate;
-      tx.recurringBillId = bill.id;
+  MONTHS_LIST.forEach((m) => {
+    const existing = findMatchingTxForBill(bill, m.id, prevDesc);
+    if (existing) {
+      existing.descricao = newData.descricao;
+      existing.valor = newData.valor;
+      existing.categoria = newData.categoria;
+      existing.responsavel = newData.responsavel;
+      const newDate = buildDateForMonth(m.id, newData.diaVencimento);
+      existing.data = newDate;
+      existing.dataVencimento = newDate;
+      existing.recurringBillId = bill.id;
+      updatedTxs++;
+    } else if (m.id >= currentMonth) {
+      upsertMonthTx(m.id);
       updatedTxs++;
     }
   });
 
   saveDatabase(currentUser);
   closeRecurringBillModal();
-  showToast(`Conta fixa "${newData.descricao}" replicada para TODOS os meses (${updatedTxs} lançamentos atualizados)! 🎉`, 'success');
+  showToast(`Conta fixa "${newData.descricao}" replicada para TODOS os meses no Extrato (${updatedTxs} lançamentos)! 🎉`, 'success');
 }
 
 window.handleSaveRecurringBill = function(e) {
@@ -8785,28 +9032,67 @@ window.handleSaveRecurringBill = function(e) {
     monthlyOverrides: {}
   };
   dbState.recurringBills.push(newBill);
+
+  // Lança automaticamente no Extrato do mês atual até o final da projeção para refletir os mesmos valores!
+  let createdCount = 0;
+  MONTHS_LIST.forEach((m, idx) => {
+    if (m.id >= currentMonth) {
+      const dueDate = buildDateForMonth(m.id, diaVencimento);
+      dbState.transactions.push({
+        id: `tx_rec_${newBill.id}_${m.id}_${idx}`,
+        tipo: 'despesa',
+        status: 'pendente',
+        valor: valor,
+        mes: m.id,
+        data: dueDate,
+        dataVencimento: dueDate,
+        descricao: descricao,
+        categoria: newData.categoria,
+        responsavel: newData.responsavel,
+        formaPagamento: 'pix',
+        lancadoPor: currentUser,
+        recurringBillId: newBill.id,
+        parcelasTotal: 1,
+        parcelaAtual: 1
+      });
+      createdCount++;
+    }
+  });
+
   saveDatabase(currentUser);
   closeRecurringBillModal();
-  showToast(`Conta fixa "${descricao}" (${formatBRL(valor)}) cadastrada com sucesso! 🎉`, 'success');
+  showToast(`Conta fixa "${descricao}" (${formatBRL(valor)}) adicionada em Contas e no Extrato (${createdCount} meses)! 🎉`, 'success');
 };
 
 /**
- * Remove/apaga uma conta fixa dos compromissos recorrentes futuros
+ * Remove/apaga uma conta fixa dos compromissos recorrentes E remove suas pendências do Extrato
  */
-window.deleteRecurringBill = function(billId) {
+window.deleteRecurringBill = function(billId, linkedTxId = null) {
   if (!dbState || !dbState.recurringBills) return;
   const bill = dbState.recurringBills.find((b) => b.id === billId);
-  if (!bill) return;
+  if (!bill) {
+    if (linkedTxId) confirmDeleteTransaction(linkedTxId);
+    return;
+  }
 
-  if (confirm(`Deseja realmente apagar a conta fixa "${bill.descricao}" dos pagamentos mensais? Ela deixará de ser cobrada nos próximos meses.`)) {
+  if (confirm(`Deseja realmente apagar a conta fixa "${bill.descricao}"?\n\nEla será removida de Contas & Pagamentos E do Extrato a partir deste mês (${currentMonth}) nos meses seguintes.`)) {
     if (bill.id === 'rec_reserva_emergencia' || isEmergencyCategory(bill.categoria)) {
       getEmergencyFundConfig().recurringDismissed = true;
     }
+    // Remove todas as despesas pendentes desta conta fixa a partir de currentMonth no Extrato
+    dbState.transactions = (dbState.transactions || []).filter((tx) => {
+      if (linkedTxId && tx.id === linkedTxId && tx.status !== 'pago' && tx.status !== 'recebido') {
+        return false;
+      }
+      if (tx.mes >= currentMonth && txMatchesRecurringBill(tx, bill) && tx.status !== 'pago' && tx.status !== 'recebido') {
+        return false;
+      }
+      return true;
+    });
     dbState.recurringBills = dbState.recurringBills.filter((b) => b.id !== billId);
     saveDatabase(currentUser);
     closeRecurringBillModal();
-    renderPaymentsTab();
-    showToast(`Conta fixa "${bill.descricao}" removida dos compromissos! 🗑️`, 'info');
+    showToast(`Conta fixa "${bill.descricao}" removida de Contas e do Extrato! 🗑️`, 'info');
   }
 };
 
@@ -12737,13 +13023,10 @@ Escolha uma ação rápida abaixo para começar:
 [action:openPayments|📋 Checklist de Contas] [action:openModal|➕ Novo Lançamento] [action:openExtrato|📋 Ir para Extrato]
     `;
   } else if (query.includes('pagamento') || query.includes('pagamentos') || query.includes('pagar') || query.includes('pendente') || query.includes('pendentes') || query.includes('boleto') || query.includes('boletos') || query.includes('checklist')) {
-    const recBills = (dbState && dbState.recurringBills) || DEFAULT_RECURRING_BILLS;
-    const monthTxs = (dbState && dbState.transactions) ? dbState.transactions.filter((tx) => tx.mes === currentMonth && tx.tipo === 'despesa') : [];
-    const pendingBills = recBills.filter((b) => {
-      return !monthTxs.some((tx) => (tx.recurringBillId && tx.recurringBillId === b.id) || (tx.descricao && tx.descricao.toLowerCase().includes(b.descricao.toLowerCase().slice(0, 7))));
-    });
-    const pendingTotal = pendingBills.reduce((acc, b) => acc + (b.valor || 0), 0);
-    const pendingListStr = pendingBills.slice(0, 4).map((b) => `&bull; **${escapeHTML(b.descricao)}**: ${formatBRL(b.valor)} (Vence dia ${b.diaVencimento})`).join('\n') + (pendingBills.length > 4 ? `\n&bull; *...e mais ${pendingBills.length - 4} conta(s).*` : '');
+    const { items } = getMonthPaymentItems(currentMonth);
+    const pendingBills = items.filter((b) => !b.isPaid);
+    const pendingTotal = pendingBills.reduce((acc, b) => acc + (b.pendingAmount || 0), 0);
+    const pendingListStr = pendingBills.slice(0, 4).map((b) => `&bull; **${escapeHTML(b.descricao)}**: ${formatBRL(b.pendingAmount)} (Vence dia ${b.diaVencimento})`).join('\n') + (pendingBills.length > 4 ? `\n&bull; *...e mais ${pendingBills.length - 4} conta(s).*` : '');
 
     content = `
 Aqui está o status do **Checklist de Pagamentos** para **${ctx.monthLabel}**:
