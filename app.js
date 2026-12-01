@@ -7066,24 +7066,33 @@ function renderDashboardTab() {
   const cofreTotalEl = document.getElementById('kpi-cofre-total');
   if (cofreTotalEl) cofreTotalEl.textContent = formatBRL(totalCofre);
 
-  // Inserir valores nos cards
-  document.getElementById('kpi-receita-real').textContent = formatBRL(receitaLiquidaReal);
+  // Separa Receita Já Recebida (confirmada) vs A Receber (pendente)
+  const receitaRecebida = Math.round(
+    monthTxs
+      .filter((t) => (t.tipo === 'receita' || (t.tipo === 'terceiros' && t.terceiroModo === 'somar_receita')) && (t.status === 'pago' || t.status === 'recebido'))
+      .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0) * 100
+  ) / 100;
+  const receitaAReceber = Math.max(0, Math.round((receitaPropria - receitaRecebida) * 100) / 100);
+
+  // Inserir valores nos cards (Receita Recebida em verde grande acima + A Receber em cinza abaixo)
+  const kpiRecRealEl = document.getElementById('kpi-receita-real');
+  if (kpiRecRealEl) kpiRecRealEl.textContent = formatBRL(receitaRecebida);
+
+  const kpiRecAReceberEl = document.getElementById('kpi-receita-a-receber');
+  if (kpiRecAReceberEl) kpiRecAReceberEl.textContent = formatBRL(receitaAReceber);
+
   document.getElementById('kpi-despesas-fixas').textContent = formatBRL(contasFixasVariaveis);
   document.getElementById('kpi-cartoes-ativos').textContent = formatBRL(cartoesAtivosMes);
 
   // Detalhamento de Confirmado vs Pendente nos Subtextos dos KPIs
   const recSub = document.getElementById('kpi-receita-subtext');
   if (recSub) {
-    const rPago = monthTxs
-      .filter((t) => (t.tipo === 'receita' || (t.tipo === 'terceiros' && t.terceiroModo === 'somar_receita')) && (t.status === 'pago' || t.status === 'recebido'))
-      .reduce((a, b) => a + (parseFloat(b.valor) || 0), 0);
-    const rPend = Math.max(0, receitaPropria - rPago);
     if (usadoDaReserva > 0) {
-      recSub.textContent = `Própria: ${formatBRL(receitaPropria)} + Acum.: ${formatBRL(usadoDaReserva)}`;
+      recSub.textContent = `Previsto: ${formatBRL(receitaPropria)} + Acum.: ${formatBRL(usadoDaReserva)}`;
     } else if (terceirosReceita > 0) {
-      recSub.textContent = `Recebido: ${formatBRL(rPago)} | +Terc: ${formatBRL(terceirosReceita)}`;
+      recSub.textContent = `Previsto: ${formatBRL(receitaPropria)} (+Terc: ${formatBRL(terceirosReceita)})`;
     } else {
-      recSub.textContent = `Recebido: ${formatBRL(rPago)} | Pendente: ${formatBRL(rPend)}`;
+      recSub.textContent = `Total previsto: ${formatBRL(receitaPropria)}`;
     }
   }
 
@@ -7334,8 +7343,12 @@ function renderDashboardTab() {
                   <span>A Pagar (Pendente): <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
                 </div>
                 <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
-                  <span>Receita Prevista: <strong class="text-white">${formatBRL(receitaLiquidaReal)}</strong></span>
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span>Recebido: <strong class="text-emerald-300">${formatBRL(receitaRecebida)}</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                  <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                  <span>A Receber: <strong class="text-slate-300">${formatBRL(receitaAReceber)}</strong></span>
                 </div>
               </div>
             </div>

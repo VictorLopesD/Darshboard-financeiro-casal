@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=19">
+  <link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -585,21 +585,30 @@
 
         <!-- 4 CARDS DE KPI MENSAL (BOTÕES INTERATIVOS PARA O EXTRATO) -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <!-- KPI 1: Receita Líquida Real -->
+          <!-- KPI 1: Receita (Recebido em verde grande acima + A Receber em cinza abaixo) -->
           <div onclick="filterTransactionsByKPI('receitas')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm relative overflow-hidden group cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all active:scale-[0.98]">
-            <div class="flex items-center justify-between text-slate-500 mb-2">
-              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-emerald-700 transition">Receita Líquida Real</span>
+            <div class="flex items-center justify-between text-slate-500 mb-1.5">
+              <span class="text-xs font-semibold uppercase tracking-wider group-hover:text-emerald-700 transition">Receita do Mês</span>
               <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-sm transition">
                 <i class="fa-solid fa-wallet"></i>
               </div>
             </div>
-            <div id="kpi-receita-real" class="text-lg sm:text-2xl font-bold font-display text-emerald-600 truncate">
-              R$ 0,00
+            <div class="leading-tight">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-emerald-600/80">Recebido</span>
+              <div id="kpi-receita-real" class="text-xl sm:text-2xl font-extrabold font-display text-emerald-600 truncate">
+                R$ 0,00
+              </div>
             </div>
-            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-              <span id="kpi-receita-subtext" class="truncate max-w-[80%]">Salários Victor &amp; Rafaela</span>
-              <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5">
-                <span>Ver extrato</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
+            <div class="mt-1.5 pt-1.5 border-t border-slate-100 flex items-baseline justify-between gap-1">
+              <span class="text-[11px] font-medium text-slate-400">A receber:</span>
+              <span id="kpi-receita-a-receber" class="text-xs sm:text-sm font-bold font-display text-slate-500 truncate">
+                R$ 0,00
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1">
+              <span id="kpi-receita-subtext" class="truncate max-w-[82%]">Previsto: R$ 0,00</span>
+              <span class="text-emerald-600 font-semibold opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5 flex-shrink-0">
+                <span>Ver</span> <i class="fa-solid fa-arrow-right text-[9px]"></i>
               </span>
             </div>
           </div>
@@ -3100,6 +3109,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
