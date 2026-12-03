@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -171,14 +171,14 @@
         <!-- Mobile: 2 linhas organizadas | Desktop (lg): 1 linha fluida -->
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:h-16">
           
-          <!-- Linha 1 no Mobile: Logo, Nome de quem conectou & Status de Sync & Cadeado -->
+          <!-- Linha 1 no Mobile: Logo (volta para Visão Geral), Nome de quem conectou, Sync & Menu Hambúrguer -->
           <div class="flex items-center justify-between w-full lg:w-auto gap-2">
             <div class="flex items-center gap-2.5 min-w-0">
-              <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white text-base shadow-sm flex-shrink-0">
+              <button type="button" onclick="switchTab('dashboard')" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 active:scale-95 flex items-center justify-center text-white text-base shadow-sm flex-shrink-0 transition cursor-pointer" title="Voltar para Visão Geral">
                 <i class="fa-solid fa-shield-cat"></i>
-              </div>
+              </button>
               <div class="min-w-0 flex items-center gap-2 flex-wrap">
-                <span id="current-user-badge" class="font-bold text-xs text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-lg inline-flex items-center gap-1 shadow-2xs">
+                <span id="current-user-badge" onclick="switchTab('dashboard')" class="font-bold text-xs text-emerald-800 bg-emerald-100/90 hover:bg-emerald-200/80 px-2 py-0.5 rounded-lg inline-flex items-center gap-1 shadow-2xs cursor-pointer transition" title="Voltar para Visão Geral">
                   <span>🧔</span> Victor
                 </span>
                 <span class="text-slate-300">•</span>
@@ -190,9 +190,9 @@
               </div>
             </div>
 
-            <!-- Botão Bloquear / Sair no mobile -->
-            <button type="button" onclick="lockApp()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-rose-600 transition flex items-center justify-center flex-shrink-0 lg:hidden" title="Bloquear / Sair">
-              <i class="fa-solid fa-lock text-xs"></i>
+            <!-- Menu Hambúrguer no mobile (Ajustes, Categorias, Terceiros, Simulador, Sair) -->
+            <button type="button" onclick="toggleHamburgerMenu(event)" class="hamburger-toggle-btn w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-700 transition flex items-center justify-center flex-shrink-0 lg:hidden active:scale-95" title="Menu & Ajustes" aria-label="Abrir menu">
+              <i class="fa-solid fa-bars text-sm"></i>
             </button>
           </div>
 
@@ -225,56 +225,54 @@
               <span class="hidden sm:inline">Novo Lançamento</span>
             </button>
 
-            <!-- Botão Bloquear no desktop -->
-            <button type="button" onclick="lockApp()" class="hidden lg:flex w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-rose-600 transition items-center justify-center" title="Bloquear / Sair">
-              <i class="fa-solid fa-lock text-sm"></i>
+            <!-- Menu Hambúrguer no desktop (Ajustes, Categorias, Terceiros, Simulador, Sair) -->
+            <button type="button" onclick="toggleHamburgerMenu(event)" class="hamburger-toggle-btn hidden lg:flex w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-700 transition items-center justify-center active:scale-95" title="Menu & Ajustes" aria-label="Abrir menu">
+              <i class="fa-solid fa-bars text-sm"></i>
             </button>
           </div>
 
         </div>
       </div>
 
-      <!-- Desktop Navigation Tabs -->
+      <!-- Dropdown do Menu Hambúrguer (Ajustes & Categorias) -->
+      <div id="header-hamburger-menu" class="hidden fixed right-3 sm:right-6 top-14 lg:top-16 z-50 w-60 bg-white rounded-2xl shadow-2xl border border-slate-200/90 py-2 animate-fade-in">
+        <div class="px-3.5 py-2 border-b border-slate-100">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Menu &amp; Ajustes</p>
+        </div>
+        <div class="p-1.5 space-y-0.5">
+          <button type="button" onclick="closeHamburgerMenu(); switchTab('settings');" class="w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 transition flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-xs"><i class="fa-solid fa-gear"></i></span>
+            <span>Excel &amp; Ajustes</span>
+          </button>
+          <button type="button" onclick="closeHamburgerMenu(); openCategoriesModal();" class="w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-800 transition flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-tags"></i></span>
+            <span>Editar Categorias</span>
+          </button>
+        </div>
+        <div class="mt-1 pt-1.5 px-1.5 border-t border-slate-100">
+          <button type="button" onclick="closeHamburgerMenu(); lockApp();" class="w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold text-rose-600 hover:bg-rose-50 transition flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-xs"><i class="fa-solid fa-lock"></i></span>
+            <span>Bloquear / Sair</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation Tabs (Limpo: Visão Geral | Reserva | Cartões ocupando toda a largura) -->
       <div class="hidden lg:block border-t border-slate-200/60 bg-white/70">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav class="flex flex-wrap items-center gap-1 py-1" aria-label="Tabs">
-            <button type="button" onclick="switchTab('emergency')" id="nav-desktop-emergency" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center gap-1.5">
+          <nav class="grid grid-cols-3 gap-2 py-1.5 w-full" aria-label="Tabs">
+            <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active w-full px-4 py-2 text-xs xl:text-sm font-semibold rounded-xl text-emerald-700 bg-emerald-100/90 border border-emerald-200 transition flex items-center justify-center gap-2">
+              <i class="fa-solid fa-house"></i>
+              <span>Visão Geral</span>
+            </button>
+            <button type="button" onclick="switchTab('emergency')" id="nav-desktop-emergency" class="desktop-nav-btn w-full px-4 py-2 text-xs xl:text-sm font-semibold rounded-xl text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center justify-center gap-2">
               <i class="fa-solid fa-shield-halved text-emerald-600"></i>
               <span>Reserva</span>
               <span id="badge-emergency-pending-desktop" class="hidden w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             </button>
-            <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-house"></i>
-              <span>Visão Mensal</span>
-            </button>
-            <button type="button" onclick="switchTab('analytics')" id="nav-desktop-analytics" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-chart-pie text-emerald-600"></i>
-              <span>Dashboard</span>
-            </button>
-            <button type="button" onclick="switchTab('transactions')" id="nav-desktop-transactions" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-list-check"></i>
-              <span>Extrato</span>
-            </button>
-            <button type="button" onclick="switchTab('payments')" id="nav-desktop-payments" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-calendar-check text-indigo-600"></i>
-              <span>Contas</span>
-              <span id="badge-pending-payments-desktop" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full"></span>
-            </button>
-            <button type="button" onclick="switchTab('cards')" id="nav-desktop-cards" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
+            <button type="button" onclick="switchTab('cards')" id="nav-desktop-cards" class="desktop-nav-btn w-full px-4 py-2 text-xs xl:text-sm font-medium rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-center gap-2">
               <i class="fa-solid fa-credit-card"></i>
               <span>Cartões</span>
-            </button>
-            <button type="button" onclick="switchTab('simulator')" id="nav-desktop-simulator" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-calculator text-indigo-600"></i>
-              <span>Simulador</span>
-            </button>
-            <button type="button" onclick="switchTab('thirdparty')" id="nav-desktop-thirdparty" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-handshake"></i>
-              <span>Terceiros</span>
-            </button>
-            <button type="button" onclick="switchTab('settings')" id="nav-desktop-settings" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-gear"></i>
-              <span>Excel &amp; Ajustes</span>
             </button>
           </nav>
         </div>
@@ -512,11 +510,61 @@
       </section>
 
       <!-- ========================================== -->
-      <!-- ABA 1: VISÃO MENSAL (DASHBOARD)            -->
+      <!-- ABA 1: VISÃO GERAL                         -->
       <!-- ========================================== -->
       <section id="tab-dashboard" class="space-y-6 animate-fade-in">
 
-        <!-- BANNER #1 (SEMPRE PRIMEIRO): Reserva de Emergência (Pague-se Primeiro) -->
+        <!-- ATALHOS RÁPIDOS DENTRO DE VISÃO GERAL: EXTRATO, CONTAS & TERCEIROS -->
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <button type="button" onclick="switchTab('transactions')" class="bg-white hover:bg-emerald-50/70 border border-slate-200/90 hover:border-emerald-300 rounded-2xl p-3 sm:p-4 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col sm:flex-row items-center sm:justify-between gap-2 text-center sm:text-left group">
+            <div class="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
+              <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-sm sm:text-base transition shrink-0">
+                <i class="fa-solid fa-list-check"></i>
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-emerald-800 truncate">Extrato</p>
+                <p class="hidden sm:block text-[11px] text-slate-500 truncate">Todos os lançamentos</p>
+              </div>
+            </div>
+            <i class="hidden sm:inline-block fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition shrink-0"></i>
+          </button>
+
+          <button type="button" onclick="switchTab('payments')" class="bg-white hover:bg-indigo-50/70 border border-slate-200/90 hover:border-indigo-300 rounded-2xl p-3 sm:p-4 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col sm:flex-row items-center sm:justify-between gap-2 text-center sm:text-left group relative">
+            <div class="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
+              <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center text-sm sm:text-base transition shrink-0">
+                <i class="fa-solid fa-calendar-check"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center justify-center sm:justify-start gap-1.5">
+                  <p class="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-indigo-800 truncate">Contas</p>
+                  <span id="badge-pending-payments-desktop" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full"></span>
+                </div>
+                <p class="hidden sm:block text-[11px] text-slate-500 truncate">Checklist de pagamentos</p>
+              </div>
+            </div>
+            <i class="hidden sm:inline-block fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition shrink-0"></i>
+          </button>
+
+          <button type="button" onclick="switchTab('thirdparty')" class="bg-white hover:bg-blue-50/70 border border-slate-200/90 hover:border-blue-300 rounded-2xl p-3 sm:p-4 shadow-sm hover:shadow-md transition-all active:scale-[0.98] flex flex-col sm:flex-row items-center sm:justify-between gap-2 text-center sm:text-left group">
+            <div class="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
+              <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center text-sm sm:text-base transition shrink-0">
+                <i class="fa-solid fa-handshake"></i>
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-blue-800 truncate">Terceiros</p>
+                <p class="hidden sm:block text-[11px] text-slate-500 truncate">Repasses e empréstimos</p>
+              </div>
+            </div>
+            <i class="hidden sm:inline-block fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0"></i>
+          </button>
+        </div>
+
+        <!-- LEMBRETE AUTOMÁTICO DE FIM DE ANO (EXTRAÇÃO DE DADOS ANUAIS) -->
+        <div id="dashboard-yearend-reminder-banner" class="hidden transition-all duration-300">
+          <!-- Populated dynamically by JS in Dez/Jan or when approaching 36-month limit -->
+        </div>
+
+        <!-- BANNER #1: Reserva de Emergência (Pague-se Primeiro) -->
         <div id="dashboard-emergency-card" class="relative bg-gradient-to-r from-emerald-50 via-teal-50/70 to-white border border-emerald-300/80 rounded-2xl p-4 sm:p-5 shadow-sm">
           <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5">
             <div class="flex items-start gap-3">
@@ -550,35 +598,6 @@
                 <i class="fa-solid fa-arrow-right text-[10px]"></i>
               </button>
             </div>
-          </div>
-        </div>
-        
-        <!-- BANNER: Cofre de Regularização Futura (Modo Estabilização) -->
-        <div class="relative bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300/80 rounded-2xl p-4 sm:p-5 shadow-sm">
-          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div class="flex items-start gap-3">
-              <div class="w-11 h-11 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center text-xl flex-shrink-0 mt-0.5">
-                <i class="fa-solid fa-vault"></i>
-              </div>
-              <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h2 class="text-sm sm:text-base font-bold text-amber-900">
-                    Cofre de Regularização Futura (Dívidas Congeladas)
-                  </h2>
-                  <span class="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-300">
-                    Modo Estabilização Ativo
-                  </span>
-                </div>
-                <p class="text-xs sm:text-sm text-amber-800/90 mt-1">
-                  Total congelado de <strong id="kpi-cofre-total" class="text-amber-950 font-bold">R$ 33.422,28</strong> em dívidas pendentes de regularização (Nubank e Inter). 
-                  <span class="hidden sm:inline">Este montante está <strong>isolado do orçamento operacional</strong> para estabilização financeira e <em>não reduz o Saldo Livre do mês</em>.</span>
-                </p>
-              </div>
-            </div>
-            <button type="button" onclick="switchTab('cards')" class="self-end sm:self-center px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
-              <span>Ver Cofre</span>
-              <i class="fa-solid fa-arrow-right text-[11px]"></i>
-            </button>
           </div>
         </div>
 
@@ -751,25 +770,19 @@
         <!-- CHARTS & TETOS MENSAIS SECTION -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           
-          <!-- Rosca: Distribuição de Despesas (5 colunas lg) — Clicável para abrir Página Exclusiva do Dashboard -->
-          <div onclick="switchTab('analytics')" class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md flex flex-col justify-between cursor-pointer transition-all group">
+          <!-- Rosca: Distribuição de Despesas (5 colunas lg) — O próprio Dashboard é o botão -->
+          <div onclick="switchTab('analytics')" class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md flex flex-col justify-between cursor-pointer transition-all group active:scale-[0.99]">
             <div class="flex items-start justify-between gap-2 mb-3">
               <div>
                 <h3 class="text-sm font-bold text-slate-900 font-display group-hover:text-emerald-700 transition flex items-center gap-1.5">
-                  <span>Distribuição por Categoria</span>
+                  <span>Dashboard por Categoria</span>
                   <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-emerald-600 opacity-70 group-hover:opacity-100 transition"></i>
                 </h3>
-                <p class="text-xs text-slate-500">Clique para abrir a página exclusiva do Dashboard</p>
+                <p class="text-xs text-slate-500">Toque para abrir a página completa e filtrar categorias</p>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" onclick="event.stopPropagation(); openCategoriesModal();" class="text-[11px] font-semibold text-slate-600 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1 rounded-lg border border-slate-200 hover:border-emerald-200 transition flex items-center gap-1" title="Renomear ou gerenciar categorias">
-                  <i class="fa-solid fa-tags text-[10px]"></i>
-                  <span class="hidden sm:inline">Categorias</span>
-                </button>
-                <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium" id="chart-month-label">
-                  Nov/2026
-                </span>
-              </div>
+              <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium shrink-0" id="chart-month-label">
+                Nov/2026
+              </span>
             </div>
             <div class="relative flex items-center justify-center my-auto min-h-[220px]">
               <canvas id="category-chart"></canvas>
@@ -777,13 +790,6 @@
                 <i class="fa-solid fa-chart-pie text-3xl mb-2 opacity-50"></i>
                 <p class="text-xs">Nenhum gasto neste mês</p>
               </div>
-            </div>
-            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-              <span class="text-slate-500">Toque para ver o ranking completo e filtrar</span>
-              <span class="font-bold text-emerald-600 group-hover:translate-x-0.5 transition inline-flex items-center gap-1">
-                <span>Abrir Dashboard</span>
-                <i class="fa-solid fa-arrow-right text-[10px]"></i>
-              </span>
             </div>
           </div>
 
@@ -925,11 +931,11 @@
           <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div class="space-y-1.5">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30">
-                  <i class="fa-solid fa-chart-pie"></i>
-                  <span>Página Exclusiva • Dashboard</span>
-                </span>
-                <span id="analytics-month-label" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-slate-200 border border-white/15">
+                <button type="button" onclick="switchTab('dashboard')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition active:scale-95">
+                  <i class="fa-solid fa-arrow-left text-[10px]"></i>
+                  <span>Visão Geral</span>
+                </button>
+                <span id="analytics-month-label" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30">
                   Novembro / 2026
                 </span>
               </div>
@@ -1101,8 +1107,12 @@
         <!-- Header & Action Row -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
           <div class="flex items-center gap-2.5 flex-wrap">
-            <button type="button" id="btn-back-to-analytics" onclick="switchTab('analytics')" class="hidden px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs active:scale-95 transition flex items-center gap-1.5">
+            <button type="button" onclick="switchTab('dashboard')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs active:scale-95 transition flex items-center gap-1.5" title="Voltar para Visão Geral">
               <i class="fa-solid fa-arrow-left text-[11px]"></i>
+              <span>Visão Geral</span>
+            </button>
+            <button type="button" id="btn-back-to-analytics" onclick="switchTab('analytics')" class="hidden px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs active:scale-95 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-chart-pie text-[11px]"></i>
               <span>Voltar ao Dashboard</span>
             </button>
             <div>
@@ -1272,7 +1282,11 @@
         <!-- Header da Aba -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-sm">
           <div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" onclick="switchTab('dashboard')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs active:scale-95 transition flex items-center gap-1.5" title="Voltar para Visão Geral">
+                <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                <span>Visão Geral</span>
+              </button>
               <span class="p-2 rounded-xl bg-indigo-50 text-indigo-600 text-sm">
                 <i class="fa-solid fa-calendar-check"></i>
               </span>
@@ -1490,8 +1504,8 @@
               <h3 class="text-sm font-bold text-slate-900 font-display">Projeção Mês a Mês das Faturas (Cartões Ativos)</h3>
               <p class="text-xs text-slate-500">Soma de parcelas mapeadas e compras parceladas nos próximos meses</p>
             </div>
-            <span class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-lg font-medium self-start sm:self-auto">
-              Novembro/2026 até Dezembro/2027
+            <span id="projection-period-label" class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-lg font-medium self-start sm:self-auto">
+              Julho/2026 até Dezembro/2027
             </span>
           </div>
 
@@ -1518,7 +1532,13 @@
       <section id="tab-thirdparty" class="hidden space-y-4 animate-fade-in">
         
         <!-- Banner Explicativo -->
-        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="switchTab('dashboard')" class="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-100/60 text-blue-800 border border-blue-200 font-bold text-xs active:scale-95 transition inline-flex items-center gap-1.5" title="Voltar para Visão Geral">
+              <i class="fa-solid fa-arrow-left text-[11px]"></i>
+              <span>Visão Geral</span>
+            </button>
+          </div>
           <div class="flex items-start gap-3">
             <div class="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-700 flex items-center justify-center text-lg flex-shrink-0">
               <i class="fa-solid fa-handshake"></i>
@@ -1862,6 +1882,160 @@
             <!-- Populated via JS -->
           </div>
         </div>
+
+        <!-- GERENCIAR & ADICIONAR MAIS MESES DO ORÇAMENTO (LIMITE MÁX. 36 MESES) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center text-xl flex-shrink-0 shadow-md shadow-teal-600/20">
+                <i class="fa-solid fa-calendar-plus"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-base font-bold text-slate-900 font-display">Meses do Orçamento (Calendário)</h3>
+                  <span id="settings-months-range-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Jul/26 até Dez/27 (18 / 36 meses)</span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Limite de até <strong>36 meses ativos</strong> para manter o aplicativo rápido e seguro na nuvem. Quando precisar de mais espaço, extraia e arquive um ano antigo abaixo.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Barra de Capacidade do Limite de 36 Meses -->
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-700">Capacidade do Calendário</span>
+              <span id="settings-months-limit-label" class="font-extrabold text-teal-700">18 / 36 meses (18 disponíveis)</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div id="settings-months-limit-bar" class="h-full bg-teal-500 rounded-full transition-all duration-500" style="width: 50%"></div>
+            </div>
+            <p id="settings-months-limit-hint" class="text-[11px] text-slate-500">
+              Você ainda pode adicionar até 18 meses no calendário.
+            </p>
+          </div>
+
+          <!-- Opção de copiar salários e contas fixas -->
+          <label class="flex items-start gap-2.5 p-3 rounded-xl bg-teal-50/70 border border-teal-200/80 cursor-pointer">
+            <input type="checkbox" id="settings-months-copy-fixed" checked class="mt-0.5 w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300">
+            <span class="text-xs text-teal-950 font-medium">
+              Copiar automaticamente <strong>salários e contas fixas</strong> para os novos meses adicionados (como <em>Pendente</em>)
+            </span>
+          </label>
+
+          <!-- Botões Rápidos (+1, +3, +6, +12 meses — respeitando limite de 36) -->
+          <div class="space-y-1.5">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Adicionar próximos meses rapidamente</span>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button type="button" id="btn-add-months-1" onclick="addNextMonths(1)" class="py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+                <span>+ 1 Mês</span>
+              </button>
+              <button type="button" id="btn-add-months-3" onclick="addNextMonths(3)" class="py-2.5 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 disabled:opacity-40 disabled:cursor-not-allowed text-teal-800 border border-teal-200 font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+                <span>+ 3 Meses</span>
+              </button>
+              <button type="button" id="btn-add-months-6" onclick="addNextMonths(6)" class="py-2.5 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 disabled:opacity-40 disabled:cursor-not-allowed text-teal-800 border border-teal-200 font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+                <span>+ 6 Meses</span>
+              </button>
+              <button type="button" id="btn-add-months-12" onclick="addNextMonths(12)" class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-calendar-days text-[10px]"></i>
+                <span>+ 12 Meses</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Adicionar Mês Específico (limitado ao intervalo seguro de 36 meses) -->
+          <form onsubmit="handleAddSpecificMonth(event)" class="pt-3 border-t border-slate-100 space-y-1.5">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Ou escolher um mês específico</span>
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <select id="settings-add-month-num" class="flex-1 min-w-[130px] py-2 px-3 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-teal-500">
+                <option value="01">Janeiro</option>
+                <option value="02">Fevereiro</option>
+                <option value="03">Março</option>
+                <option value="04">Abril</option>
+                <option value="05">Maio</option>
+                <option value="06">Junho</option>
+                <option value="07">Julho</option>
+                <option value="08">Agosto</option>
+                <option value="09">Setembro</option>
+                <option value="10">Outubro</option>
+                <option value="11">Novembro</option>
+                <option value="12">Dezembro</option>
+              </select>
+              <select id="settings-add-month-year" class="w-28 py-2 px-3 text-xs sm:text-sm font-bold text-center bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-teal-500">
+                <!-- Populated dynamically with allowed years only -->
+              </select>
+              <button type="submit" id="btn-add-specific-month" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-sm active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+                <i class="fa-solid fa-calendar-plus text-xs"></i>
+                <span>Adicionar Mês</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Lista de Meses Adicionados Manualmente -->
+          <div id="settings-custom-months-wrapper" class="hidden pt-3 border-t border-slate-100 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Meses adicionados por você</span>
+              <span id="settings-custom-months-count" class="text-[11px] font-semibold text-teal-700">0 meses</span>
+            </div>
+            <div id="settings-custom-months-list" class="flex flex-wrap gap-1.5">
+              <!-- Populated via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- EXTRAÇÃO ANUAL (FECHAMENTO DO ANO) & ARQUIVAMENTO -->
+        <div class="bg-white rounded-2xl p-5 border border-amber-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-xl flex-shrink-0 shadow-md shadow-amber-500/20">
+                <i class="fa-solid fa-box-archive"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-base font-bold text-slate-900 font-display">Extração Anual &amp; Arquivamento</h3>
+                  <span id="export-year-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    ⏳ Ainda não exportado
+                  </span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Extraia todos os dados de um ano inteiro (Excel ou Backup JSON) para guardar com segurança. Depois de exportar, você pode arquivar o ano antigo para liberar vagas no limite de 36 meses.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 whitespace-nowrap">Ano:</span>
+              <select id="export-year-selector" onchange="onExportYearSelectionChange()" class="bg-transparent text-xs sm:text-sm font-bold text-slate-900 outline-none cursor-pointer flex-1">
+                <!-- Populated dynamically by JS -->
+              </select>
+            </div>
+
+            <button type="button" onclick="exportSelectedYearToExcel()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-file-excel"></i>
+              <span>Baixar Excel do Ano</span>
+            </button>
+
+            <button type="button" onclick="exportSelectedYearBackupJSON()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-file-arrow-down"></i>
+              <span>Backup JSON do Ano</span>
+            </button>
+
+            <button type="button" id="btn-archive-selected-year" onclick="archiveSelectedYearData()" class="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap sm:ml-auto" title="Só é liberado após baixar o Excel ou Backup do ano selecionado">
+              <i class="fa-solid fa-box-archive"></i>
+              <span>Arquivar &amp; Limpar Ano</span>
+            </button>
+          </div>
+
+          <p id="export-year-summary-note" class="text-[11px] text-slate-500">
+            Selecione um ano para extrair todos os lançamentos e o resumo mensal daquele período.
+          </p>
+        </div>
         
         <!-- EXPORTAÇÃO EXCEL (.XLSX) -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
@@ -2049,58 +2223,27 @@
     </main>
 
     <!-- ========================================== -->
-    <!-- 3. BOTTOM NAVIGATION (MOBILE-FIRST)        -->
+    <!-- 3. BOTTOM NAVIGATION (MOBILE-FIRST: 3 ABAS)-->
     <!-- ========================================== -->
     <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 nav-bottom-bar shadow-lg">
-      <div class="grid grid-cols-8 h-14">
-        <!-- Tab 0: Reserva de Emergência (Sempre 1ª) -->
-        <button type="button" onclick="switchTab('emergency')" id="nav-mobile-emergency" class="mobile-nav-btn flex flex-col items-center justify-center text-emerald-600 relative px-0.5">
-          <i class="fa-solid fa-shield-halved text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-bold mt-0.5 truncate max-w-full">Reserva</span>
-          <span id="badge-emergency-pending-mobile" class="hidden absolute top-1.5 right-1 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+      <div class="grid grid-cols-3 h-14 w-full">
+        <!-- Tab 1: Visão Geral -->
+        <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold relative px-1">
+          <i class="fa-solid fa-house text-base"></i>
+          <span class="text-[11px] font-semibold mt-0.5">Visão Geral</span>
         </button>
 
-        <!-- Tab 1: Visão Mensal -->
-        <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 px-0.5">
-          <i class="fa-solid fa-house text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-semibold mt-0.5 truncate max-w-full">Visão</span>
-        </button>
-
-        <!-- Tab 1.5: Dashboard de Categorias -->
-        <button type="button" onclick="switchTab('analytics')" id="nav-mobile-analytics" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
-          <i class="fa-solid fa-chart-pie text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Dash</span>
-        </button>
-
-        <!-- Tab 2: Extrato -->
-        <button type="button" onclick="switchTab('transactions')" id="nav-mobile-transactions" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
-          <i class="fa-solid fa-list-check text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Extrato</span>
-        </button>
-
-        <!-- Tab: Contas / Pagamentos -->
-        <button type="button" onclick="switchTab('payments')" id="nav-mobile-payments" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative px-0.5">
-          <i class="fa-solid fa-calendar-check text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Contas</span>
-          <span id="badge-pending-payments-mobile" class="hidden absolute top-1.5 right-1 w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <!-- Tab 2: Reserva -->
+        <button type="button" onclick="switchTab('emergency')" id="nav-mobile-emergency" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-500 hover:text-emerald-700 relative px-1">
+          <i class="fa-solid fa-shield-halved text-base"></i>
+          <span class="text-[11px] font-medium mt-0.5">Reserva</span>
+          <span id="badge-emergency-pending-mobile" class="hidden absolute top-1.5 right-6 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
         </button>
 
         <!-- Tab 3: Cartões -->
-        <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
-          <i class="fa-solid fa-credit-card text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Cartões</span>
-        </button>
-
-        <!-- Tab 4: Terceiros -->
-        <button type="button" onclick="switchTab('thirdparty')" id="nav-mobile-thirdparty" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
-          <i class="fa-solid fa-handshake text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Terc.</span>
-        </button>
-
-        <!-- Tab 5: Ajustes -->
-        <button type="button" onclick="switchTab('settings')" id="nav-mobile-settings" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
-          <i class="fa-solid fa-gear text-xs sm:text-sm"></i>
-          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Ajustes</span>
+        <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 relative px-1">
+          <i class="fa-solid fa-credit-card text-base"></i>
+          <span class="text-[11px] font-medium mt-0.5">Cartões</span>
         </button>
       </div>
     </nav>
@@ -3479,6 +3622,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=22"></script>
+  <script src="app.js?v=27"></script>
 </body>
 </html>

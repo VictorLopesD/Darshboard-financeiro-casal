@@ -117,6 +117,11 @@ const MONTHS_LIST = [
   }
 ];
 
+// Snapshot dos meses padrão iniciais (para diferenciar meses adicionados pelo usuário)
+const BASE_MONTHS_LIST = MONTHS_LIST.map((m) => ({ ...m }));
+const BASE_MONTH_IDS = new Set(BASE_MONTHS_LIST.map((m) => m.id));
+const MAX_CALENDAR_MONTHS = 36;
+
 // Dados iniciais padrão (Modo Estabilização de Victor & Rafaela)
 const DEFAULT_DATABASE = {
   "version": 2,
@@ -5970,6 +5975,825 @@ function updateCategoryDropdowns() {
   renderSettingsCategoriesPreview();
 }
 
+// ============================================================
+// 3.66 GESTÃO DINÂMICA DE MESES (ADICIONAR MAIS MESES EM AJUSTES)
+// ============================================================
+
+function computeOffsetMonthId(baseMonthId, offset = 0) {
+  if (!baseMonthId || !baseMonthId.includes('-')) return currentMonth;
+  const parts = baseMonthId.split('-');
+  let year = parseInt(parts[0], 10);
+  let month = parseInt(parts[1], 10) + offset;
+  while (month > 12) {
+    month -= 12;
+    year += 1;
+  }
+  while (month < 1) {
+    month += 12;
+    year -= 1;
+  }
+  return `${year}-${month < 10 ? '0' + month : month}`;
+}
+
+function buildMonthObject(monthId) {
+  if (!monthId || !/^\d{4}-\d{2}$/.test(monthId)) return null;
+  const [yearStr, monthStr] = monthId.split('-');
+  const year = parseInt(yearStr, 10);
+  const monthNum = parseInt(monthStr, 10);
+  if (isNaN(year) || isNaN(monthNum) || monthNum < 1 || monthNum > 12) return null;
+
+  const monthNames = [
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+  ];
+  const monthShorts = [
+    'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+    'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
+  ];
+  return {
+    id: monthId,
+    label: `${monthNames[monthNum - 1]} / ${year}`,
+    short: `${monthShorts[monthNum - 1]}/${String(year).slice(2)}`
+  };
+}
+
+/**
+ * Reconstrói MONTHS_LIST em ordem cronológica combinando meses padrão,
+ * meses personalizados (dbState.customMonths) e quaisquer meses com lançamentos.
+ */
+function ensureMonthsSetup() {
+  if (!dbState) return false;
+  let changed = false;
+
+  if (!Array.isArray(dbState.customMonths)) {
+    dbState.customMonths = [];
+    changed = true;
+  }
+  if (!Array.isArray(dbState.archivedMonths)) {
+    dbState.archivedMonths = [];
+    changed = true;
+  }
+  if (!dbState.exportedYears || typeof dbState.exportedYears !== 'object') {
+    dbState.exportedYears = {};
+    changed = true;
+  }
+  if (!dbState.yearEndReminderDismissed || typeof dbState.yearEndReminderDismissed !== 'object') {
+    dbState.yearEndReminderDismissed = {};
+    changed = true;
+  }
+
+  const archivedSet = new Set(dbState.archivedMonths);
+  const allIds = new Set();
+
+  BASE_MONTH_IDS.forEach((id) => {
+    if (!archivedSet.has(id)) allIds.add(id);
+  });
+
+  dbState.customMonths.forEach((id) => {
+    if (!archivedSet.has(id) && buildMonthObject(id)) allIds.add(id);
+  });
+
+  (dbState.transactions || []).forEach((tx) => {
+    if (tx.mes && !archivedSet.has(tx.mes) && buildMonthObject(tx.mes)) {
+      allIds.add(tx.mes);
+    }
+  });
+
+  // Garante pelo menos 1 mês disponível
+  if (allIds.size === 0) {
+    allIds.add(getOperationalMonth());
+  }
+
+  const sortedObjs = Array.from(allIds)
+    .sort((a, b) => a.localeCompare(b))
+    .map((id) => buildMonthObject(id))
+    .filter(Boolean);
+
+  MONTHS_LIST.length = 0;
+  sortedObjs.forEach((m) => MONTHS_LIST.push(m));
+
+  if (!MONTHS_LIST.some((m) => m.id === currentMonth) && MONTHS_LIST.length > 0) {
+    currentMonth = MONTHS_LIST[0].id;
+  }
+
+  return changed;
+}
+
+/**
+ * Copia receitas fixas (salários) e contas fixas ativas para um mês recém-criado
+ */
+function seedFixedEntriesForNewMonth(targetMonthId) {
+  if (!dbState || !Array.isArray(dbState.transactions)) return 0;
+  let createdCount = 0;
+
+  // 1. Copia receitas recorrentes (ex: salários) do último mês preenchido que possua receitas fixas
+  const monthsWithSalary = Array.from(new Set(
+    dbState.transactions
+      .filter((tx) => tx.tipo === 'receita' && (!tx.parcelasTotal || tx.parcelasTotal <= 1) && !isEmergencyCategory(tx.categoria))
+      .map((tx) => tx.mes)
+      .filter(Boolean)
+  )).sort();
+
+  const sourceMonth = monthsWithSalary[monthsWithSalary.length - 1];
+  if (sourceMonth && sourceMonth !== targetMonthId) {
+    const sourceIncomes = dbState.transactions.filter(
+      (tx) => tx.mes === sourceMonth && tx.tipo === 'receita' && (!tx.parcelasTotal || tx.parcelasTotal <= 1) && !isEmergencyCategory(tx.categoria)
+    );
+
+    sourceIncomes.forEach((inc) => {
+      const normDesc = (inc.descricao || '').trim().toLowerCase();
+      const exists = dbState.transactions.some(
+        (t) => t.mes === targetMonthId && t.tipo === 'receita' && (t.descricao || '').trim().toLowerCase() === normDesc
+      );
+      if (!exists) {
+        const srcDay = parseInt((getTransactionDueDate(inc) || '').split('-')[2], 10) || 5;
+        const dueDate = buildDateForMonth(targetMonthId, srcDay);
+        dbState.transactions.push({
+          id: `tx_seed_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          tipo: 'receita',
+          status: 'pendente',
+          valor: parseFloat(inc.valor) || 0,
+          mes: targetMonthId,
+          data: dueDate,
+          dataVencimento: dueDate,
+          descricao: inc.descricao,
+          categoria: inc.categoria,
+          formaPagamento: inc.formaPagamento || 'pix',
+          responsavel: inc.responsavel || 'Casa',
+          lancadoPor: currentUser,
+          parcelasTotal: 1,
+          parcelaAtual: 1
+        });
+        createdCount++;
+      }
+    });
+  }
+
+  // 2. Copia contas fixas ativas (exceto cartões pausados e faturas dinâmicas de cartão)
+  const pausedCardIds = getPausedCardIds();
+  const activeBills = (dbState.recurringBills || []).filter((b) => b.ativo !== false);
+
+  activeBills.forEach((bill) => {
+    const linkedCardId = getRecurringBillCardId(bill);
+    if (linkedCardId && pausedCardIds.has(linkedCardId)) return;
+    // Evita criar fatura de cartão duplicada se for conta de fatura automática (elas já aparecem pelas compras)
+    if (linkedCardId) return;
+
+    const alreadyExists = dbState.transactions.some(
+      (tx) => tx.mes === targetMonthId && txMatchesRecurringBill(tx, bill)
+    );
+    if (alreadyExists) return;
+
+    const eff = getEffectiveRecurringBill(bill, targetMonthId);
+    const dueDate = buildDateForMonth(targetMonthId, eff.diaVencimento || 10);
+    dbState.transactions.push({
+      id: `tx_rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      tipo: 'despesa',
+      status: 'pendente',
+      valor: parseFloat(eff.valor) || 0,
+      mes: targetMonthId,
+      data: dueDate,
+      dataVencimento: dueDate,
+      descricao: eff.descricao,
+      categoria: eff.categoria || 'Contas de Consumo',
+      formaPagamento: eff.formaPagamento || 'pix',
+      responsavel: eff.responsavel || 'Casa',
+      lancadoPor: currentUser,
+      parcelasTotal: 1,
+      parcelaAtual: 1,
+      recurringBillId: bill.id
+    });
+    createdCount++;
+  });
+
+  return createdCount;
+}
+
+window.addNextMonths = function(count = 1) {
+  if (!dbState) return;
+  ensureMonthsSetup();
+
+  const remainingSlots = Math.max(0, MAX_CALENDAR_MONTHS - MONTHS_LIST.length);
+  if (remainingSlots <= 0) {
+    showToast(`Limite máximo de ${MAX_CALENDAR_MONTHS} meses atingido! Exporte e arquive um ano antigo abaixo para liberar espaço.`, 'warning');
+    return;
+  }
+
+  const requestedQty = Math.max(1, parseInt(count, 10) || 1);
+  if (requestedQty > remainingSlots) {
+    showToast(`Restam apenas ${remainingSlots} vaga(s) no limite de ${MAX_CALENDAR_MONTHS} meses. Adicione menos meses ou arquive um ano antigo.`, 'warning');
+    return;
+  }
+
+  const lastMonthId = MONTHS_LIST.length > 0 ? MONTHS_LIST[MONTHS_LIST.length - 1].id : currentMonth;
+  const copyFixed = !!document.getElementById('settings-months-copy-fixed')?.checked;
+
+  const addedIds = [];
+  let totalSeeded = 0;
+
+  for (let i = 1; i <= requestedQty; i++) {
+    const nextId = computeOffsetMonthId(lastMonthId, i);
+    // Se estava arquivado antes, reativa
+    dbState.archivedMonths = (dbState.archivedMonths || []).filter((id) => id !== nextId);
+    if (!dbState.customMonths.includes(nextId) && !BASE_MONTH_IDS.has(nextId)) {
+      dbState.customMonths.push(nextId);
+    }
+    addedIds.push(nextId);
+    if (copyFixed) {
+      totalSeeded += seedFixedEntriesForNewMonth(nextId);
+    }
+  }
+
+  ensureMonthsSetup();
+  saveDatabase(currentUser);
+
+  const firstAdded = buildMonthObject(addedIds[0]);
+  const lastAdded = buildMonthObject(addedIds[addedIds.length - 1]);
+  const rangeText = addedIds.length === 1
+    ? (firstAdded ? firstAdded.label : addedIds[0])
+    : `${firstAdded ? firstAdded.short : addedIds[0]} até ${lastAdded ? lastAdded.short : addedIds[addedIds.length - 1]}`;
+  const seededNote = copyFixed && totalSeeded > 0 ? ` (${totalSeeded} lançamento(s) fixo(s) copiado(s))` : '';
+  showToast(`+${addedIds.length} mês(es) adicionado(s): ${rangeText}${seededNote}! 📅`, 'success');
+};
+
+window.handleAddSpecificMonth = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!dbState) return;
+  ensureMonthsSetup();
+
+  const monthNum = document.getElementById('settings-add-month-num')?.value;
+  const yearVal = parseInt(document.getElementById('settings-add-month-year')?.value, 10);
+
+  if (!monthNum || isNaN(yearVal)) {
+    showToast('Selecione um mês e ano válidos.', 'warning');
+    return;
+  }
+
+  const targetId = `${yearVal}-${monthNum}`;
+  const mObj = buildMonthObject(targetId);
+  if (!mObj) {
+    showToast('Data inválida.', 'error');
+    return;
+  }
+
+  if (MONTHS_LIST.some((m) => m.id === targetId)) {
+    currentMonth = targetId;
+    const selector = document.getElementById('month-selector');
+    if (selector) selector.value = currentMonth;
+    refreshAllUI();
+    showToast(`${mObj.label} já está disponível! Navegamos para ele.`, 'info');
+    return;
+  }
+
+  if (MONTHS_LIST.length >= MAX_CALENDAR_MONTHS) {
+    showToast(`Limite máximo de ${MAX_CALENDAR_MONTHS} meses atingido! Exporte e arquive um ano antigo para liberar espaço.`, 'warning');
+    return;
+  }
+
+  // Impede pular anos muito distantes do calendário atual
+  const lastYear = MONTHS_LIST.length > 0 ? parseInt(MONTHS_LIST[MONTHS_LIST.length - 1].id.split('-')[0], 10) : new Date().getFullYear();
+  const firstYear = MONTHS_LIST.length > 0 ? parseInt(MONTHS_LIST[0].id.split('-')[0], 10) : new Date().getFullYear();
+  if (yearVal > lastYear + 1 || yearVal < firstYear - 1) {
+    showToast(`Escolha um ano dentro do intervalo permitido (${firstYear - 1} a ${lastYear + 1}).`, 'warning');
+    return;
+  }
+
+  dbState.archivedMonths = (dbState.archivedMonths || []).filter((id) => id !== targetId);
+  if (!dbState.customMonths.includes(targetId) && !BASE_MONTH_IDS.has(targetId)) {
+    dbState.customMonths.push(targetId);
+  }
+
+  const copyFixed = !!document.getElementById('settings-months-copy-fixed')?.checked;
+  const seeded = copyFixed ? seedFixedEntriesForNewMonth(targetId) : 0;
+
+  ensureMonthsSetup();
+  saveDatabase(currentUser);
+
+  const seededNote = seeded > 0 ? ` com ${seeded} lançamento(s) fixo(s)` : '';
+  showToast(`Mês ${mObj.label} adicionado${seededNote}! 📅`, 'success');
+};
+
+window.removeCustomMonth = function(monthId) {
+  if (!dbState || !monthId || BASE_MONTH_IDS.has(monthId)) return;
+
+  const mObj = buildMonthObject(monthId);
+  const label = mObj ? mObj.label : monthId;
+  const monthTxs = (dbState.transactions || []).filter((tx) => tx.mes === monthId);
+
+  if (monthTxs.length > 0) {
+    const ok = confirm(`O mês ${label} possui ${monthTxs.length} lançamento(s). Deseja remover o mês e excluir esses lançamentos?`);
+    if (!ok) return;
+    dbState.transactions = dbState.transactions.filter((tx) => tx.mes !== monthId);
+  }
+
+  dbState.customMonths = (dbState.customMonths || []).filter((id) => id !== monthId);
+  ensureMonthsSetup();
+
+  if (currentMonth === monthId && MONTHS_LIST.length > 0) {
+    currentMonth = MONTHS_LIST[MONTHS_LIST.length - 1].id;
+  }
+
+  saveDatabase(currentUser);
+  showToast(`Mês ${label} removido do calendário.`, 'info');
+};
+
+function renderSettingsMonthsManager() {
+  const badge = document.getElementById('settings-months-range-badge');
+  const limitLabel = document.getElementById('settings-months-limit-label');
+  const limitBar = document.getElementById('settings-months-limit-bar');
+  const limitHint = document.getElementById('settings-months-limit-hint');
+  const wrapper = document.getElementById('settings-custom-months-wrapper');
+  const countEl = document.getElementById('settings-custom-months-count');
+  const listEl = document.getElementById('settings-custom-months-list');
+  const yearSelect = document.getElementById('settings-add-month-year');
+  const monthSelect = document.getElementById('settings-add-month-num');
+
+  const totalMonths = MONTHS_LIST.length;
+  const remaining = Math.max(0, MAX_CALENDAR_MONTHS - totalMonths);
+  const pct = Math.min(100, Math.round((totalMonths / MAX_CALENDAR_MONTHS) * 100));
+
+  if (MONTHS_LIST.length > 0) {
+    const first = MONTHS_LIST[0];
+    const last = MONTHS_LIST[MONTHS_LIST.length - 1];
+    if (badge) {
+      badge.textContent = `${first.short} até ${last.short} (${totalMonths} / ${MAX_CALENDAR_MONTHS} meses)`;
+    }
+
+    // Popula anos permitidos no seletor específico (no máximo 1 ano antes e 1 ano depois do intervalo atual)
+    const firstYear = parseInt(first.id.split('-')[0], 10);
+    const lastYear = parseInt(last.id.split('-')[0], 10);
+    const nextSuggested = computeOffsetMonthId(last.id, 1);
+    const [sugYear, sugMonth] = nextSuggested.split('-');
+
+    if (yearSelect) {
+      const prevY = yearSelect.value;
+      const allowedYears = [];
+      for (let y = Math.max(2024, firstYear - 1); y <= lastYear + 1; y++) {
+        allowedYears.push(String(y));
+      }
+      yearSelect.innerHTML = allowedYears.map((y) => `<option value="${y}">${y}</option>`).join('');
+      if (prevY && allowedYears.includes(prevY)) {
+        yearSelect.value = prevY;
+      } else if (allowedYears.includes(sugYear)) {
+        yearSelect.value = sugYear;
+      }
+    }
+    if (monthSelect && document.activeElement !== monthSelect && !monthSelect.dataset.userTouched) {
+      monthSelect.value = sugMonth;
+    }
+  }
+
+  // Barra de capacidade de 36 meses
+  if (limitLabel) {
+    limitLabel.textContent = remaining > 0
+      ? `${totalMonths} / ${MAX_CALENDAR_MONTHS} meses (${remaining} disponíveis)`
+      : `${totalMonths} / ${MAX_CALENDAR_MONTHS} meses (Limite atingido)`;
+    limitLabel.className = remaining === 0
+      ? 'font-extrabold text-rose-600'
+      : (pct >= 80 ? 'font-extrabold text-amber-700' : 'font-extrabold text-teal-700');
+  }
+  if (limitBar) {
+    limitBar.style.width = `${pct}%`;
+    limitBar.className = remaining === 0
+      ? 'h-full bg-rose-500 rounded-full transition-all duration-500'
+      : (pct >= 80 ? 'h-full bg-amber-500 rounded-full transition-all duration-500' : 'h-full bg-teal-500 rounded-full transition-all duration-500');
+  }
+  if (limitHint) {
+    if (remaining === 0) {
+      limitHint.textContent = 'Limite de 36 meses atingido! Extraia e arquive um ano antigo abaixo para liberar novas vagas.';
+      limitHint.className = 'text-[11px] font-semibold text-rose-600';
+    } else if (pct >= 80) {
+      limitHint.textContent = `Atenção: restam apenas ${remaining} vaga(s). Recomendamos extrair e arquivar o ano mais antigo quando virar o ano.`;
+      limitHint.className = 'text-[11px] font-medium text-amber-700';
+    } else {
+      limitHint.textContent = `Você ainda pode adicionar até ${remaining} mês(es) no calendário (limite ideal de ${MAX_CALENDAR_MONTHS} meses).`;
+      limitHint.className = 'text-[11px] text-slate-500';
+    }
+  }
+
+  // Habilita/desabilita botões conforme vagas restantes
+  [1, 3, 6, 12].forEach((n) => {
+    const btn = document.getElementById(`btn-add-months-${n}`);
+    if (btn) btn.disabled = n > remaining;
+  });
+  const btnSpec = document.getElementById('btn-add-specific-month');
+  if (btnSpec) btnSpec.disabled = remaining <= 0;
+
+  const customIds = Array.from(new Set((dbState?.customMonths || []).filter((id) => !BASE_MONTH_IDS.has(id) && buildMonthObject(id)))).sort();
+
+  if (wrapper) {
+    if (customIds.length > 0) wrapper.classList.remove('hidden');
+    else wrapper.classList.add('hidden');
+  }
+  if (countEl) {
+    countEl.textContent = `${customIds.length} ${customIds.length === 1 ? 'mês' : 'meses'}`;
+  }
+  if (listEl) {
+    listEl.innerHTML = customIds.map((id) => {
+      const m = buildMonthObject(id);
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-teal-50 border border-teal-200 text-teal-800">
+          <button type="button" onclick="onMonthChange('${id}'); switchTab('dashboard');" class="hover:underline cursor-pointer" title="Ir para ${escapeHTML(m.label)}">
+            📅 ${escapeHTML(m.short)}
+          </button>
+          <button type="button" onclick="removeCustomMonth('${id}')" class="w-4 h-4 rounded-full hover:bg-rose-100 text-teal-600 hover:text-rose-600 flex items-center justify-center transition" title="Remover ${escapeHTML(m.label)}">
+            <i class="fa-solid fa-xmark text-[9px]"></i>
+          </button>
+        </span>
+      `;
+    }).join('');
+  }
+
+  renderSettingsAnnualExport();
+}
+
+// ============================================================
+// 3.67 EXTRAÇÃO ANUAL, ARQUIVAMENTO & LEMBRETE DE FIM DE ANO
+// ============================================================
+
+function getAvailableYearsList() {
+  const yearsSet = new Set();
+  MONTHS_LIST.forEach((m) => {
+    if (m.id && m.id.includes('-')) yearsSet.add(m.id.split('-')[0]);
+  });
+  (dbState?.transactions || []).forEach((tx) => {
+    if (tx.mes && tx.mes.includes('-')) yearsSet.add(tx.mes.split('-')[0]);
+  });
+  return Array.from(yearsSet).sort();
+}
+
+function renderSettingsAnnualExport() {
+  const selectEl = document.getElementById('export-year-selector');
+  if (!selectEl) return;
+
+  const years = getAvailableYearsList();
+  const prevVal = selectEl.value;
+
+  selectEl.innerHTML = years.map((y) => {
+    const mCount = MONTHS_LIST.filter((m) => m.id.startsWith(`${y}-`)).length;
+    const txCount = (dbState?.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${y}-`)).length;
+    return `<option value="${y}">${y} (${mCount} meses • ${txCount} lanç.)</option>`;
+  }).join('');
+
+  if (prevVal && years.includes(prevVal)) {
+    selectEl.value = prevVal;
+  } else if (years.length > 0) {
+    // Seleciona por padrão o ano mais antigo (mais comum para extração/arquivamento)
+    selectEl.value = years[0];
+  }
+
+  onExportYearSelectionChange();
+}
+
+window.onExportYearSelectionChange = function() {
+  const year = document.getElementById('export-year-selector')?.value;
+  const badgeEl = document.getElementById('export-year-status-badge');
+  const noteEl = document.getElementById('export-year-summary-note');
+  const archiveBtn = document.getElementById('btn-archive-selected-year');
+
+  if (!year) return;
+
+  const exportedAt = dbState?.exportedYears?.[year];
+  const yearMonths = MONTHS_LIST.filter((m) => m.id.startsWith(`${year}-`));
+  const yearTxs = (dbState?.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${year}-`));
+  const totalYears = getAvailableYearsList().length;
+
+  if (badgeEl) {
+    if (exportedAt) {
+      const brDate = formatDateBr(exportedAt.split('T')[0]) + '/' + exportedAt.slice(0, 4);
+      badgeEl.textContent = `✅ Extraído em ${brDate}`;
+      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+    } else {
+      badgeEl.textContent = `⏳ ${year} ainda não extraído`;
+      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+    }
+  }
+
+  if (noteEl) {
+    if (exportedAt) {
+      noteEl.textContent = `Ano ${year}: ${yearMonths.length} mês(es) e ${yearTxs.length} lançamento(s). Já possui backup extraído — se desejar, você pode arquivar e liberar ${yearMonths.length} vaga(s) no calendário.`;
+    } else {
+      noteEl.textContent = `Ano ${year}: ${yearMonths.length} mês(es) e ${yearTxs.length} lançamento(s). Baixe primeiro o Excel ou Backup JSON de ${year} para proteger seu histórico antes de arquivar.`;
+    }
+  }
+
+  if (archiveBtn) {
+    archiveBtn.disabled = totalYears <= 1;
+    archiveBtn.className = exportedAt && totalYears > 1
+      ? 'px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap sm:ml-auto'
+      : 'px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5 whitespace-nowrap sm:ml-auto disabled:opacity-40 disabled:cursor-not-allowed';
+  }
+};
+
+window.exportSelectedYearToExcel = function() {
+  const year = document.getElementById('export-year-selector')?.value;
+  if (year) exportYearToExcel(year);
+};
+
+window.exportYearToExcel = function(year) {
+  if (!year) return;
+  if (typeof XLSX === 'undefined') {
+    showToast('Biblioteca Excel ainda carregando...', 'warning');
+    return;
+  }
+
+  try {
+    const yearStr = String(year);
+    const yearMonths = MONTHS_LIST.filter((m) => m.id.startsWith(`${yearStr}-`));
+    const yearTxs = (dbState?.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${yearStr}-`));
+
+    if (yearTxs.length === 0 && yearMonths.length === 0) {
+      showToast(`Nenhum dado encontrado para o ano de ${yearStr}.`, 'info');
+      return;
+    }
+
+    const wb = XLSX.utils.book_new();
+    const cardMap = {};
+    (dbState.cards || []).forEach((c) => { cardMap[c.id] = c.nome; });
+
+    // Aba 1: Lançamentos do Ano
+    const rawLancamentos = yearTxs.map((tx) => ({
+      'ID': tx.id,
+      'Data Vencimento': getTransactionDueDate(tx),
+      'Mês Referência': tx.mes,
+      'Status': (tx.status === 'pago' || tx.status === 'recebido') ? 'PAGO/RECEBIDO' : 'PENDENTE',
+      'Descrição': tx.descricao,
+      'Tipo': (tx.tipo || '').toUpperCase(),
+      'Categoria': tx.categoria,
+      'Forma de Pagamento': formatPaymentMethodName(tx.formaPagamento, cardMap),
+      'Responsável': tx.responsavel || 'Casa',
+      'Lançado Por': tx.lancadoPor || 'Casal',
+      'Valor (R$)': parseFloat(tx.valor) || 0,
+      'Parcela': tx.parcelasTotal > 1 ? `${tx.parcelaAtual}/${tx.parcelasTotal}` : 'À vista'
+    }));
+    const wsLanc = XLSX.utils.json_to_sheet(rawLancamentos.length ? rawLancamentos : [{ 'Aviso': `Sem lançamentos em ${yearStr}` }]);
+    XLSX.utils.book_append_sheet(wb, wsLanc, `Lancamentos_${yearStr}`);
+
+    // Aba 2: Resumo Mensal do Ano
+    const rawResumo = yearMonths.map((m) => {
+      const cum = getCumulativeFinancialState(m.id);
+      const txs = cum.monthTxs;
+      const reservaEmergencia = txs
+        .filter((t) => t.tipo === 'despesa' && isEmergencyCategory(t.categoria))
+        .reduce((acc, t) => acc + (parseFloat(t.valor) || 0), 0);
+      const gastosPorCategoria = {};
+      txs.filter((t) => t.tipo === 'despesa').forEach((t) => {
+        const c = t.categoria || 'Outros';
+        gastosPorCategoria[c] = (gastosPorCategoria[c] || 0) + (parseFloat(t.valor) || 0);
+      });
+      const maiorCat = Object.entries(gastosPorCategoria).sort((a, b) => b[1] - a[1])[0];
+
+      return {
+        'Mês': m.label,
+        'Receita Líquida (R$)': cum.receitaPropria,
+        'Contas Fixas & Var. (R$)': cum.contasFixasVariaveis,
+        'Cartões Ativos (R$)': cum.cartoesAtivosMes,
+        'Total Despesas (R$)': cum.despesasTotal,
+        'Saldo do Mês (R$)': cum.saldoProprio,
+        'Reserva Emergência (R$)': reservaEmergencia,
+        'Maior Categoria': maiorCat ? `${maiorCat[0]} (${formatBRL(maiorCat[1])})` : '-'
+      };
+    });
+    const wsResumo = XLSX.utils.json_to_sheet(rawResumo.length ? rawResumo : [{ 'Aviso': `Sem meses em ${yearStr}` }]);
+    XLSX.utils.book_append_sheet(wb, wsResumo, `Resumo_${yearStr}`);
+
+    // Aba 3: Totais por Categoria no Ano
+    const annualCatTotals = {};
+    yearTxs.filter((tx) => tx.tipo === 'despesa').forEach((tx) => {
+      const c = tx.categoria || 'Outros';
+      if (!annualCatTotals[c]) annualCatTotals[c] = { qtd: 0, total: 0 };
+      annualCatTotals[c].qtd += 1;
+      annualCatTotals[c].total += (parseFloat(tx.valor) || 0);
+    });
+    const rawCats = Object.entries(annualCatTotals)
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([cat, info]) => ({
+        'Categoria': cat,
+        'Qtd Lançamentos': info.qtd,
+        'Total no Ano (R$)': Math.round(info.total * 100) / 100
+      }));
+    const wsCats = XLSX.utils.json_to_sheet(rawCats.length ? rawCats : [{ 'Aviso': 'Sem despesas no ano' }]);
+    XLSX.utils.book_append_sheet(wb, wsCats, `Categorias_${yearStr}`);
+
+    XLSX.writeFile(wb, `Fechamento_Anual_${yearStr}_Casal_Gatos.xlsx`);
+
+    if (!dbState.exportedYears) dbState.exportedYears = {};
+    dbState.exportedYears[yearStr] = new Date().toISOString();
+    saveDatabase(currentUser);
+    showToast(`Fechamento Excel de ${yearStr} baixado e registrado com sucesso! 📊`, 'success');
+  } catch (err) {
+    console.error('Erro ao exportar Excel do ano:', err);
+    showToast('Erro ao gerar a planilha anual.', 'error');
+  }
+};
+
+window.exportSelectedYearBackupJSON = function() {
+  const year = document.getElementById('export-year-selector')?.value;
+  if (year) exportYearBackupJSON(year);
+};
+
+window.exportYearBackupJSON = function(year) {
+  if (!year || !dbState) return;
+  const yearStr = String(year);
+  const yearMonths = MONTHS_LIST.filter((m) => m.id.startsWith(`${yearStr}-`)).map((m) => m.id);
+  const yearTxs = (dbState.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${yearStr}-`));
+
+  const payload = {
+    type: 'annual_archive',
+    year: yearStr,
+    exportedAt: new Date().toISOString(),
+    exportedBy: currentUser,
+    months: yearMonths,
+    categories: dbState.categories || DEFAULT_CATEGORIES,
+    cards: dbState.cards || [],
+    budgets: dbState.budgets || {},
+    transactions: yearTxs
+  };
+
+  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(payload, null, 2));
+  const dlAnchor = document.createElement('a');
+  dlAnchor.setAttribute('href', dataStr);
+  dlAnchor.setAttribute('download', `backup_anual_${yearStr}_financas_casal.json`);
+  dlAnchor.click();
+
+  if (!dbState.exportedYears) dbState.exportedYears = {};
+  dbState.exportedYears[yearStr] = new Date().toISOString();
+  saveDatabase(currentUser);
+  showToast(`Backup JSON de ${yearStr} salvo com sucesso! 💾`, 'success');
+};
+
+window.archiveSelectedYearData = function() {
+  const year = document.getElementById('export-year-selector')?.value;
+  if (year) archiveYearData(year);
+};
+
+window.archiveYearData = function(year) {
+  if (!year || !dbState) return;
+  const yearStr = String(year);
+  const availableYears = getAvailableYearsList();
+
+  if (availableYears.length <= 1) {
+    showToast('Você precisa manter pelo menos 1 ano ativo no aplicativo.', 'warning');
+    return;
+  }
+
+  // Trava de segurança: exige exportação prévia antes de permitir limpar o ano
+  if (!dbState.exportedYears || !dbState.exportedYears[yearStr]) {
+    showToast(`Antes de arquivar ${yearStr}, clique primeiro em "Baixar Excel do Ano" ou "Backup JSON do Ano" para não perder seus dados!`, 'warning');
+    return;
+  }
+
+  const yearMonthIds = MONTHS_LIST.filter((m) => m.id.startsWith(`${yearStr}-`)).map((m) => m.id);
+  const yearTxCount = (dbState.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${yearStr}-`)).length;
+
+  const ok = confirm(
+    `Arquivar o ano ${yearStr}?\n\n` +
+    `• ${yearMonthIds.length} mês(es) serão removidos do calendário (liberando vagas no limite de ${MAX_CALENDAR_MONTHS} meses).\n` +
+    `• ${yearTxCount} lançamento(s) de ${yearStr} serão limpos do app (você já extraiu o arquivo de ${yearStr}).\n\n` +
+    `Deseja confirmar o arquivamento?`
+  );
+  if (!ok) return;
+
+  dbState.transactions = (dbState.transactions || []).filter((tx) => !(tx.mes || '').startsWith(`${yearStr}-`));
+  dbState.customMonths = (dbState.customMonths || []).filter((id) => !id.startsWith(`${yearStr}-`));
+  if (!Array.isArray(dbState.archivedMonths)) dbState.archivedMonths = [];
+  yearMonthIds.forEach((id) => {
+    if (!dbState.archivedMonths.includes(id)) dbState.archivedMonths.push(id);
+  });
+
+  ensureMonthsSetup();
+  if ((currentMonth || '').startsWith(`${yearStr}-`) && MONTHS_LIST.length > 0) {
+    currentMonth = MONTHS_LIST[0].id;
+  }
+
+  saveDatabase(currentUser);
+  showToast(`Ano ${yearStr} arquivado! ${yearMonthIds.length} vaga(s) liberada(s) no calendário. 📦`, 'success');
+};
+
+/**
+ * Avalia se deve exibir o lembrete automático de fim de ano na Visão Geral:
+ * - Em Dezembro: lembra de extrair o ano atual.
+ * - Em Janeiro: lembra de extrair o ano anterior que acabou de fechar.
+ * - Ou se o usuário estiver visualizando Dezembro de algum ano não exportado.
+ * - Ou se o calendário estiver quase cheio (>= 30 de 36 meses), lembra de extrair o ano mais antigo.
+ */
+function getYearEndReminderTarget() {
+  if (!dbState) return null;
+  const availableYears = getAvailableYearsList();
+  if (availableYears.length === 0) return null;
+
+  const exportedYears = dbState.exportedYears || {};
+  const dismissedMap = dbState.yearEndReminderDismissed || {};
+  const now = new Date();
+  const realYear = now.getFullYear();
+  const realMonth = now.getMonth(); // 0 = Jan, 11 = Dez
+
+  const isSnoozed = (yr) => {
+    const ts = dismissedMap[yr];
+    if (!ts) return false;
+    const diffDays = (Date.now() - new Date(ts).getTime()) / (1000 * 60 * 60 * 24);
+    return diffDays < 7;
+  };
+
+  let targetYear = null;
+  let reason = 'year_end';
+
+  if (realMonth === 11 && availableYears.includes(String(realYear)) && !exportedYears[String(realYear)]) {
+    targetYear = String(realYear);
+    reason = 'december';
+  } else if (realMonth === 0 && availableYears.includes(String(realYear - 1)) && !exportedYears[String(realYear - 1)]) {
+    targetYear = String(realYear - 1);
+    reason = 'january';
+  } else if (currentMonth && currentMonth.endsWith('-12')) {
+    const viewingYear = currentMonth.split('-')[0];
+    if (availableYears.includes(viewingYear) && !exportedYears[viewingYear]) {
+      targetYear = viewingYear;
+      reason = 'viewing_december';
+    }
+  } else if (MONTHS_LIST.length >= 30) {
+    const oldestYear = availableYears[0];
+    if (oldestYear && !exportedYears[oldestYear]) {
+      targetYear = oldestYear;
+      reason = 'near_limit';
+    }
+  }
+
+  if (!targetYear || isSnoozed(targetYear)) return null;
+
+  const txCount = (dbState.transactions || []).filter((tx) => (tx.mes || '').startsWith(`${targetYear}-`)).length;
+  if (txCount === 0) return null;
+
+  return { year: targetYear, reason, txCount };
+}
+
+window.dismissYearEndReminder = function(year) {
+  if (!dbState || !year) return;
+  if (!dbState.yearEndReminderDismissed) dbState.yearEndReminderDismissed = {};
+  dbState.yearEndReminderDismissed[String(year)] = new Date().toISOString();
+  saveDatabase(currentUser);
+  showToast(`Lembrete de ${year} adiado por 7 dias. Você pode exportar a qualquer momento em Ajustes.`, 'info');
+};
+
+function renderYearEndReminderBanner() {
+  const container = document.getElementById('dashboard-yearend-reminder-banner');
+  if (!container) return;
+
+  const target = getYearEndReminderTarget();
+  if (!target) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  const { year, reason, txCount } = target;
+  let headline = `Fechamento de ${year}: extraia seus dados para não perder o histórico!`;
+  let subtext = `Você tem ${txCount} lançamento(s) em ${year}. Baixe agora a planilha Excel (.xlsx) ou o Backup (.json) de ${year} para guardar com segurança.`;
+
+  if (reason === 'december') {
+    headline = `Fim de ano chegando! Extraia os dados de ${year}`;
+  } else if (reason === 'january') {
+    headline = `Novo ano começou! Salve o fechamento completo de ${year}`;
+  } else if (reason === 'near_limit') {
+    headline = `Calendário quase no limite (${MONTHS_LIST.length}/${MAX_CALENDAR_MONTHS} meses): extraia ${year}`;
+    subtext = `Baixe os dados de ${year} (${txCount} lançamentos) para poder arquivar o ano antigo e liberar novas vagas em Ajustes.`;
+  }
+
+  container.classList.remove('hidden');
+  container.innerHTML = `
+    <div class="relative bg-gradient-to-r from-amber-50 via-orange-50/70 to-white border border-amber-300/90 rounded-2xl p-4 sm:p-5 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-xl bg-amber-500 text-white flex items-center justify-center text-lg flex-shrink-0 mt-0.5 shadow-sm shadow-amber-500/20">
+            <i class="fa-solid fa-bell"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-sm sm:text-base font-bold text-amber-950 font-display">${escapeHTML(headline)}</h3>
+              <span class="bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-amber-300">
+                Lembrete Anual
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-amber-900/85 mt-1">${escapeHTML(subtext)}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap shrink-0">
+          <button type="button" onclick="exportYearToExcel('${year}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-file-excel"></i>
+            <span>Baixar Excel ${year}</span>
+          </button>
+          <button type="button" onclick="exportYearBackupJSON('${year}')" class="px-3 py-2 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 font-semibold text-xs active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-file-arrow-down"></i>
+            <span>Backup JSON</span>
+          </button>
+          <button type="button" onclick="dismissYearEndReminder('${year}')" class="px-2.5 py-2 rounded-xl text-amber-700 hover:bg-amber-100/80 font-semibold text-xs transition whitespace-nowrap" title="Adiar lembrete por 7 dias">
+            Lembrar depois
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderSettingsCategoriesPreview() {
   const preview = document.getElementById('settings-categories-preview');
   const countBadge = document.getElementById('settings-categories-count');
@@ -6573,32 +7397,42 @@ function initMonthsSelector() {
   const txMonthSelect = document.getElementById('tx-mes');
   const cardStartMonth = document.getElementById('card-installments-start');
   const editInvMonth = document.getElementById('edit-invoice-month');
+  const emergencyMonth = document.getElementById('emergency-mes');
 
-  monthSelector.innerHTML = '';
-  txMonthSelect.innerHTML = '';
-  if (cardStartMonth) cardStartMonth.innerHTML = '';
-  if (editInvMonth) editInvMonth.innerHTML = '';
+  const selectors = [
+    { el: monthSelector, defaultVal: currentMonth },
+    { el: txMonthSelect, defaultVal: currentMonth },
+    { el: cardStartMonth, defaultVal: currentMonth },
+    { el: editInvMonth, defaultVal: currentMonth },
+    { el: emergencyMonth, defaultVal: currentMonth }
+  ];
 
-  MONTHS_LIST.forEach((m) => {
-    const opt = document.createElement('option');
-    opt.value = m.id;
-    opt.textContent = m.label;
-    if (m.id === currentMonth) opt.selected = true;
-    monthSelector.appendChild(opt);
-
-    const opt2 = opt.cloneNode(true);
-    txMonthSelect.appendChild(opt2);
-
-    if (cardStartMonth) {
-      const opt3 = opt.cloneNode(true);
-      cardStartMonth.appendChild(opt3);
-    }
-
-    if (editInvMonth) {
-      const opt4 = opt.cloneNode(true);
-      editInvMonth.appendChild(opt4);
+  selectors.forEach(({ el, defaultVal }) => {
+    if (!el) return;
+    const prevVal = el.value;
+    el.innerHTML = '';
+    MONTHS_LIST.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.label;
+      el.appendChild(opt);
+    });
+    if (el === monthSelector) {
+      el.value = MONTHS_LIST.some((m) => m.id === currentMonth) ? currentMonth : (MONTHS_LIST[0]?.id || '');
+    } else if (prevVal && MONTHS_LIST.some((m) => m.id === prevVal)) {
+      el.value = prevVal;
+    } else if (defaultVal && MONTHS_LIST.some((m) => m.id === defaultVal)) {
+      el.value = defaultVal;
     }
   });
+
+  // Atualiza badge do período na tabela de projeção de cartões
+  const projPeriodEl = document.getElementById('projection-period-label');
+  if (projPeriodEl && MONTHS_LIST.length > 0) {
+    const first = MONTHS_LIST[0].label.replace(' / ', '/');
+    const last = MONTHS_LIST[MONTHS_LIST.length - 1].label.replace(' / ', '/');
+    projPeriodEl.textContent = `${first} até ${last}`;
+  }
 }
 
 /**
@@ -6649,6 +7483,12 @@ function loadLocalDatabase() {
     if (ensureCategoriesSetup()) {
       saveLocalDatabase();
     }
+
+    // Garante inicialização e sincronização dos Meses Dinâmicos
+    if (ensureMonthsSetup()) {
+      saveLocalDatabase();
+    }
+    initMonthsSelector();
 
     // Garante que todas as contas tenham status (padrão 'pendente' até confirmação explícita de pagamento)
     // E migra faturas de cartão da categoria 'Outros' para 'Cartão de Crédito'
@@ -6767,6 +7607,7 @@ function initFirebaseIntegration() {
             dbState = cloudData.dbState;
             ensureEmergencyFundSetup();
             ensureCategoriesSetup();
+            ensureMonthsSetup();
             normalizeCardLinksInDatabase();
             saveLocalDatabase();
             refreshAllUI();
@@ -6987,8 +7828,35 @@ function switchActiveUserFast() {
 // 4. NAVEGAÇÃO DE ABAS & MESES
 // ============================================================
 
+window.toggleHamburgerMenu = function(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const menu = document.getElementById('header-hamburger-menu');
+  if (!menu) return;
+  menu.classList.toggle('hidden');
+};
+
+window.closeHamburgerMenu = function() {
+  const menu = document.getElementById('header-hamburger-menu');
+  if (menu) menu.classList.add('hidden');
+};
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('header-hamburger-menu');
+  if (!menu || menu.classList.contains('hidden')) return;
+  if (!menu.contains(e.target) && !e.target.closest('.hamburger-toggle-btn')) {
+    menu.classList.add('hidden');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeHamburgerMenu();
+  }
+});
+
 function switchTab(tabId) {
   currentTab = tabId;
+  closeHamburgerMenu();
 
   if (tabId !== 'transactions') {
     cameFromAnalytics = false;
@@ -6996,7 +7864,10 @@ function switchTab(tabId) {
     if (backBtn) backBtn.classList.add('hidden');
   }
 
-  // Abas (Reserva de Emergência sempre primeira!)
+  // Subpáginas que pertencem a Visão Geral mantêm "Visão Geral" destacada na barra principal
+  const subTabsOfOverview = new Set(['dashboard', 'analytics', 'transactions', 'payments', 'thirdparty']);
+  const activeNavKey = subTabsOfOverview.has(tabId) ? 'dashboard' : tabId;
+
   const tabs = ['emergency', 'dashboard', 'analytics', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
   tabs.forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
@@ -7008,27 +7879,25 @@ function switchTab(tabId) {
       }
     }
 
-    // Desktop Nav Buttons
+    // Desktop Nav Buttons (Visão Geral | Reserva | Cartões)
     const dBtn = document.getElementById(`nav-desktop-${t}`);
     if (dBtn) {
-      if (t === tabId) {
-        dBtn.className = 'desktop-nav-btn active px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-100/90 border border-emerald-200 transition flex items-center gap-1.5';
+      if (t === activeNavKey) {
+        dBtn.className = 'desktop-nav-btn active w-full px-4 py-2 text-xs xl:text-sm font-semibold rounded-xl text-emerald-700 bg-emerald-100/90 border border-emerald-200 transition flex items-center justify-center gap-2';
       } else if (t === 'emergency') {
-        dBtn.className = 'desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center gap-1.5';
+        dBtn.className = 'desktop-nav-btn w-full px-4 py-2 text-xs xl:text-sm font-semibold rounded-xl text-emerald-700 bg-emerald-50/70 border border-emerald-200/70 hover:bg-emerald-100 transition flex items-center justify-center gap-2';
       } else {
-        dBtn.className = 'desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5';
+        dBtn.className = 'desktop-nav-btn w-full px-4 py-2 text-xs xl:text-sm font-medium rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center justify-center gap-2';
       }
     }
 
-    // Mobile Nav Buttons
+    // Mobile Nav Buttons (Visão Geral | Reserva | Cartões)
     const mBtn = document.getElementById(`nav-mobile-${t}`);
     if (mBtn) {
-      if (t === tabId) {
-        mBtn.className = 'mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold relative';
-      } else if (t === 'emergency') {
-        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-emerald-600/80 hover:text-emerald-700 relative';
+      if (t === activeNavKey) {
+        mBtn.className = 'mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 font-bold relative px-1';
       } else {
-        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative';
+        mBtn.className = 'mobile-nav-btn flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 relative px-1';
       }
     }
   });
@@ -7052,6 +7921,7 @@ function switchTab(tabId) {
     renderThirdPartyTab();
   } else if (tabId === 'settings') {
     renderSettingsCategoriesPreview();
+    renderSettingsMonthsManager();
   }
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7073,12 +7943,16 @@ function navigateMonth(direction) {
     if (selector) selector.value = currentMonth;
     refreshAllUI();
   } else {
-    showToast('Limite de meses alcançado (Nov/26 a Dez/27)', 'info');
+    const firstShort = MONTHS_LIST[0]?.short || '';
+    const lastShort = MONTHS_LIST[MONTHS_LIST.length - 1]?.short || '';
+    showToast(`Limite atual: ${firstShort} a ${lastShort}. Adicione mais meses em Ajustes!`, 'info');
   }
 }
 
 function refreshAllUI() {
   ensureCategoriesSetup();
+  ensureMonthsSetup();
+  initMonthsSelector();
   updateCategoryDropdowns();
   updatePaymentMethodDropdowns();
   renderEmergencyTab();
@@ -7089,6 +7963,7 @@ function refreshAllUI() {
   renderCardsTab();
   renderSimulatorTab();
   renderThirdPartyTab();
+  renderSettingsMonthsManager();
   refreshAIChatContext();
 }
 
@@ -7270,7 +8145,10 @@ function renderDashboardTab() {
   const receitaLiquidaReal = receitaEfetiva;
   const saldoLivre = saldoMesFinal;
 
-  // 0. Banner Prioritário #1: Reserva de Emergência (Pague-se Primeiro)
+  // 0. Lembrete Automático de Fim de Ano (Extração Anual)
+  renderYearEndReminderBanner();
+
+  // 0.1 Banner Prioritário #1: Reserva de Emergência (Pague-se Primeiro)
   const emgSummary = getEmergencyFundSummary(currentMonth);
   const dashEmgTotal = document.getElementById('dash-emergency-total');
   const dashEmgBadge = document.getElementById('dash-emergency-month-badge');
@@ -13266,6 +14144,7 @@ function importBackupJSON(event) {
         dbState = imported;
         ensureEmergencyFundSetup();
         ensureCategoriesSetup();
+        ensureMonthsSetup();
         normalizeCardLinksInDatabase();
         saveDatabase(currentUser);
         showToast('Backup importado e sincronizado com sucesso!', 'success');
@@ -13307,6 +14186,7 @@ function resetToFactoryData() {
     dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
     ensureEmergencyFundSetup();
     ensureCategoriesSetup();
+    ensureMonthsSetup();
     saveDatabase(currentUser);
     showToast('Dados restaurados para o padrão!', 'info');
   }
