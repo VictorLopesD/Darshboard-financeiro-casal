@@ -5051,6 +5051,36 @@ const DEFAULT_DATABASE = {
 const EMERGENCY_CATEGORY = 'Reserva de Emergência';
 const EMERGENCY_DEFAULT_SUGGESTED = 100.00;
 
+// Categorias Padrão do Sistema (Totalmente editáveis/renomeáveis pelo casal)
+const DEFAULT_CATEGORIES = [
+  { id: 'cat_reserva', name: 'Reserva de Emergência', icon: '🛡️', color: '#10b981', role: 'emergency' },
+  { id: 'cat_cartao', name: 'Cartão de Crédito', icon: '💳', color: '#6366f1', role: 'cartao' },
+  { id: 'cat_moradia', name: 'Moradia', icon: '🏠', color: '#0ea5e9', role: null },
+  { id: 'cat_consumo', name: 'Contas de Consumo', icon: '💡', color: '#f59e0b', role: null },
+  { id: 'cat_mercado', name: 'Mercado', icon: '🛒', color: '#22c55e', role: 'mercado' },
+  { id: 'cat_fastfood', name: 'Fastfood / Delivery', icon: '🍔', color: '#f97316', role: 'delivery' },
+  { id: 'cat_delivery', name: 'Delivery', icon: '🛵', color: '#fb923c', role: 'delivery' },
+  { id: 'cat_compras_casa', name: 'Compras da Casa', icon: '🛋️', color: '#14b8a6', role: null },
+  { id: 'cat_compras_pessoais', name: 'Compras Pessoais', icon: '👤', color: '#a855f7', role: null },
+  { id: 'cat_pets', name: 'Pets / Gatos', icon: '🐾', color: '#ec4899', role: 'pets' },
+  { id: 'cat_pets_racao', name: 'Pets / Gatos: Ração', icon: '🐱', color: '#f472b6', role: 'pets' },
+  { id: 'cat_pets_areia', name: 'Pets / Gatos: Areia', icon: '🧼', color: '#db2777', role: 'pets' },
+  { id: 'cat_pets_vet', name: 'Pets / Gatos: Veterinário', icon: '🩺', color: '#be185d', role: 'pets' },
+  { id: 'cat_lazer', name: 'Lazer', icon: '🍿', color: '#8b5cf6', role: 'lazer' },
+  { id: 'cat_transporte', name: 'Transporte', icon: '🚗', color: '#3b82f6', role: null },
+  { id: 'cat_saude', name: 'Saúde', icon: '💊', color: '#ef4444', role: null },
+  { id: 'cat_salario_victor', name: 'Salário Victor', icon: '💼', color: '#059669', role: 'receita' },
+  { id: 'cat_salario_rafaela', name: 'Salário Rafaela', icon: '💼', color: '#0d9488', role: 'receita' },
+  { id: 'cat_terceiros', name: 'Terceiros / Empréstimos', icon: '🤝', color: '#2563eb', role: 'terceiros' },
+  { id: 'cat_outros', name: 'Outros', icon: '📦', color: '#64748b', role: 'outros' }
+];
+
+const CATEGORY_FALLBACK_COLORS = [
+  '#10b981', '#06b6d4', '#f59e0b', '#f43f5e', '#8b5cf6',
+  '#ec4899', '#3b82f6', '#14b8a6', '#84cc16', '#f97316',
+  '#6366f1', '#ef4444', '#0ea5e9', '#a855f7', '#64748b'
+];
+
 const DEFAULT_RECURRING_BILLS = [
   {
     id: 'rec_reserva_emergencia',
@@ -5230,6 +5260,13 @@ let enteredPin = '';
 let currentTab = 'dashboard';
 let currentPaymentsFilter = 'all';
 let categoryChartInstance = null;
+let analyticsChartInstance = null;
+let analyticsChartType = 'doughnut'; // 'doughnut' | 'bar'
+let analyticsFilterType = 'despesa'; // 'despesa' | 'receita' | 'all'
+let analyticsFilterStatus = 'all';
+let analyticsFilterResp = 'all';
+let cameFromAnalytics = false;
+let pendingDeleteCategoryId = null;
 let firestoreDb = null;
 let firestoreUnsubscribe = null;
 let isSyncingToCloud = false;
@@ -5779,11 +5816,190 @@ window.onCumulativeConfigChange = function() {
 };
 
 // ============================================================
+// 3.65 GESTÃO DINÂMICA DE CATEGORIAS (RENOMEAR, CRIAR, EXCLUIR)
+// ============================================================
+
+function ensureCategoriesSetup() {
+  if (!dbState) return false;
+  let changed = false;
+
+  if (!Array.isArray(dbState.categories) || dbState.categories.length === 0) {
+    dbState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+    changed = true;
+  }
+
+  // Garante campos básicos em todas as categorias existentes
+  const existingLower = new Set();
+  dbState.categories.forEach((cat, idx) => {
+    if (!cat.id) {
+      cat.id = `cat_custom_${Date.now()}_${idx}`;
+      changed = true;
+    }
+    if (!cat.icon) {
+      cat.icon = '🏷️';
+      changed = true;
+    }
+    if (!cat.color) {
+      cat.color = CATEGORY_FALLBACK_COLORS[idx % CATEGORY_FALLBACK_COLORS.length];
+      changed = true;
+    }
+    if (cat.name) {
+      existingLower.add(cat.name.trim().toLowerCase());
+    }
+  });
+
+  // Descobre automaticamente quaisquer categorias já usadas em lançamentos ou contas fixas
+  const discoveredNames = [];
+  (dbState.transactions || []).forEach((tx) => {
+    const n = (tx.categoria || '').trim();
+    if (n && !existingLower.has(n.toLowerCase())) {
+      existingLower.add(n.toLowerCase());
+      discoveredNames.push(n);
+    }
+  });
+  (dbState.recurringBills || []).forEach((bill) => {
+    const n = (bill.categoria || '').trim();
+    if (n && !existingLower.has(n.toLowerCase())) {
+      existingLower.add(n.toLowerCase());
+      discoveredNames.push(n);
+    }
+  });
+
+  discoveredNames.forEach((name, i) => {
+    const defMatch = DEFAULT_CATEGORIES.find((d) => d.name.toLowerCase() === name.toLowerCase());
+    dbState.categories.push({
+      id: defMatch ? defMatch.id : `cat_disc_${Date.now()}_${i}`,
+      name,
+      icon: defMatch ? defMatch.icon : '🏷️',
+      color: defMatch ? defMatch.color : CATEGORY_FALLBACK_COLORS[(dbState.categories.length + i) % CATEGORY_FALLBACK_COLORS.length],
+      role: defMatch ? defMatch.role : null
+    });
+    changed = true;
+  });
+
+  return changed;
+}
+
+function getAllCategories() {
+  if (!dbState) return DEFAULT_CATEGORIES;
+  if (!Array.isArray(dbState.categories) || dbState.categories.length === 0) {
+    ensureCategoriesSetup();
+  }
+  return dbState.categories || DEFAULT_CATEGORIES;
+}
+
+function getCategoryMeta(catName) {
+  const clean = (catName || '').trim();
+  const cats = getAllCategories();
+  const found = cats.find((c) => c.name.trim().toLowerCase() === clean.toLowerCase());
+  if (found) return found;
+  // Fallback determinístico por hash do nome
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = ((hash << 5) - hash) + clean.charCodeAt(i);
+    hash |= 0;
+  }
+  const color = CATEGORY_FALLBACK_COLORS[Math.abs(hash) % CATEGORY_FALLBACK_COLORS.length];
+  return {
+    id: null,
+    name: clean || 'Sem Categoria',
+    icon: '🏷️',
+    color,
+    role: null
+  };
+}
+
+function getCategoryNameByRole(role, fallback) {
+  const cats = getAllCategories();
+  const found = cats.find((c) => c.role === role);
+  return found ? found.name : fallback;
+}
+
+function getEmergencyCategoryName() {
+  return getCategoryNameByRole('emergency', EMERGENCY_CATEGORY);
+}
+
+function categoryHasRole(catName, role) {
+  if (!catName) return false;
+  const meta = getCategoryMeta(catName);
+  return meta && meta.role === role;
+}
+
+function getCategoryUsageCounts() {
+  const counts = {};
+  (dbState?.transactions || []).forEach((tx) => {
+    const k = (tx.categoria || '').trim().toLowerCase();
+    if (k) counts[k] = (counts[k] || 0) + 1;
+  });
+  (dbState?.recurringBills || []).forEach((bill) => {
+    const k = (bill.categoria || '').trim().toLowerCase();
+    if (k) counts[k] = (counts[k] || 0) + 1;
+  });
+  return counts;
+}
+
+/**
+ * Atualiza todos os <select> de categorias espalhados pelo aplicativo
+ */
+function updateCategoryDropdowns() {
+  const cats = getAllCategories();
+  const optionsHtml = cats
+    .map((c) => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon || '🏷️')} ${escapeHTML(c.name)}</option>`)
+    .join('');
+
+  const selectConfigs = [
+    { id: 'filter-category', includeAll: true, allLabel: 'Todas as Categorias' },
+    { id: 'tx-categoria', includeAll: false },
+    { id: 'card-installments-cat', includeAll: false },
+    { id: 'card-purchase-cat', includeAll: false },
+    { id: 'rec-bill-cat', includeAll: false }
+  ];
+
+  selectConfigs.forEach(({ id, includeAll, allLabel }) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prevVal = el.value;
+    el.innerHTML = (includeAll ? `<option value="all">${allLabel}</option>` : '') + optionsHtml;
+    if (prevVal && Array.from(el.options).some((opt) => opt.value === prevVal)) {
+      el.value = prevVal;
+    } else if (includeAll) {
+      el.value = 'all';
+    }
+  });
+
+  renderSettingsCategoriesPreview();
+}
+
+function renderSettingsCategoriesPreview() {
+  const preview = document.getElementById('settings-categories-preview');
+  const countBadge = document.getElementById('settings-categories-count');
+  const cats = getAllCategories();
+
+  if (countBadge) {
+    countBadge.textContent = `${cats.length} categorias`;
+  }
+  if (!preview) return;
+
+  preview.innerHTML = cats
+    .map((c) => `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700">
+        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${escapeHTML(c.color || '#64748b')}"></span>
+        <span>${escapeHTML(c.icon || '🏷️')}</span>
+        <span>${escapeHTML(c.name)}</span>
+      </span>
+    `)
+    .join('');
+}
+
+// ============================================================
 // 3.7 RESERVA DE EMERGÊNCIA (PAGUE-SE PRIMEIRO — R$ 100,00)
 // ============================================================
 
 function isEmergencyCategory(cat) {
-  return cat === EMERGENCY_CATEGORY;
+  if (!cat) return false;
+  const clean = cat.trim().toLowerCase();
+  const emgName = getEmergencyCategoryName().trim().toLowerCase();
+  return clean === EMERGENCY_CATEGORY.toLowerCase() || clean === emgName || categoryHasRole(cat, 'emergency');
 }
 
 function getEmergencyFundConfig() {
@@ -6184,7 +6400,7 @@ window.quickSaveEmergencySuggested = function() {
     data: txDate,
     dataVencimento: txDate,
     descricao: 'Reserva de Emergência',
-    categoria: EMERGENCY_CATEGORY,
+    categoria: getEmergencyCategoryName(),
     formaPagamento: 'pix',
     responsavel: 'Casa',
     lancadoPor: currentUser,
@@ -6228,7 +6444,7 @@ window.handleEmergencyFormSubmit = function(e) {
     data,
     dataVencimento: data,
     descricao: desc,
-    categoria: EMERGENCY_CATEGORY,
+    categoria: getEmergencyCategoryName(),
     formaPagamento: 'pix',
     responsavel,
     lancadoPor: currentUser,
@@ -6429,6 +6645,11 @@ function loadLocalDatabase() {
       saveLocalDatabase();
     }
 
+    // Garante inicialização das Categorias Dinâmicas editáveis
+    if (ensureCategoriesSetup()) {
+      saveLocalDatabase();
+    }
+
     // Garante que todas as contas tenham status (padrão 'pendente' até confirmação explícita de pagamento)
     // E migra faturas de cartão da categoria 'Outros' para 'Cartão de Crédito'
     if (dbState && Array.isArray(dbState.transactions)) {
@@ -6545,6 +6766,7 @@ function initFirebaseIntegration() {
           if (!isSyncingToCloud) {
             dbState = cloudData.dbState;
             ensureEmergencyFundSetup();
+            ensureCategoriesSetup();
             normalizeCardLinksInDatabase();
             saveLocalDatabase();
             refreshAllUI();
@@ -6768,8 +6990,14 @@ function switchActiveUserFast() {
 function switchTab(tabId) {
   currentTab = tabId;
 
+  if (tabId !== 'transactions') {
+    cameFromAnalytics = false;
+    const backBtn = document.getElementById('btn-back-to-analytics');
+    if (backBtn) backBtn.classList.add('hidden');
+  }
+
   // Abas (Reserva de Emergência sempre primeira!)
-  const tabs = ['emergency', 'dashboard', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
+  const tabs = ['emergency', 'dashboard', 'analytics', 'transactions', 'payments', 'cards', 'simulator', 'thirdparty', 'settings'];
   tabs.forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) {
@@ -6810,6 +7038,8 @@ function switchTab(tabId) {
     renderEmergencyTab();
   } else if (tabId === 'dashboard') {
     renderDashboardTab();
+  } else if (tabId === 'analytics') {
+    renderAnalyticsTab();
   } else if (tabId === 'transactions') {
     renderTransactionsTab();
   } else if (tabId === 'payments') {
@@ -6820,7 +7050,11 @@ function switchTab(tabId) {
     renderSimulatorTab();
   } else if (tabId === 'thirdparty') {
     renderThirdPartyTab();
+  } else if (tabId === 'settings') {
+    renderSettingsCategoriesPreview();
   }
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function onMonthChange(newMonth) {
@@ -6844,9 +7078,12 @@ function navigateMonth(direction) {
 }
 
 function refreshAllUI() {
+  ensureCategoriesSetup();
+  updateCategoryDropdowns();
   updatePaymentMethodDropdowns();
   renderEmergencyTab();
   renderDashboardTab();
+  renderAnalyticsTab();
   renderTransactionsTab();
   renderPaymentsTab();
   renderCardsTab();
@@ -6982,6 +7219,7 @@ function toggleTransactionStatus(txId) {
  * Filtra a aba de lançamentos diretamente por um determinado status
  */
 function filterTransactionsByStatus(statusKey) {
+  activeBudgetRoleFilter = null;
   switchTab('transactions');
   const searchInput = document.getElementById('filter-search');
   const typeSelect = document.getElementById('filter-type');
@@ -7464,21 +7702,20 @@ function renderDashboardTab() {
 function renderBudgetsProgress(monthTxs) {
   const budgets = dbState.budgets || { pets: 600, mercado: 1800, delivery: 450, lazer: 500 };
 
-  // Pets / Gatos: unifica tudo que tem 'Pets / Gatos' ou 'Gatos'
   const petsSpent = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && (tx.categoria.includes('Pets') || tx.categoria.includes('Gatos')))
+    .filter((tx) => tx.tipo === 'despesa' && (categoryHasRole(tx.categoria, 'pets') || (tx.categoria || '').includes('Pets') || (tx.categoria || '').includes('Gatos')))
     .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
 
   const mercadoSpent = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Mercado'))
+    .filter((tx) => tx.tipo === 'despesa' && (categoryHasRole(tx.categoria, 'mercado') || (tx.categoria || '').includes('Mercado')))
     .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
 
   const deliverySpent = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Delivery'))
+    .filter((tx) => tx.tipo === 'despesa' && (categoryHasRole(tx.categoria, 'delivery') || (tx.categoria || '').includes('Delivery') || (tx.categoria || '').includes('Fastfood')))
     .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
 
   const lazerSpent = monthTxs
-    .filter((tx) => tx.tipo === 'despesa' && tx.categoria.includes('Lazer'))
+    .filter((tx) => tx.tipo === 'despesa' && (categoryHasRole(tx.categoria, 'lazer') || (tx.categoria || '').includes('Lazer')))
     .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
 
   updateSingleBudgetBar('pets', petsSpent, budgets.pets);
@@ -7527,26 +7764,28 @@ function renderCategoryChart(monthTxs) {
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   if (monthLabel) monthLabel.textContent = monthObj ? monthObj.short : currentMonth;
 
-  // Agrupa despesas por categoria
+  // Agrupa despesas por categoria exata (respeitando nomes customizados)
   const expenses = monthTxs.filter((tx) => tx.tipo === 'despesa');
   const categoryTotals = {};
 
   expenses.forEach((tx) => {
-    // Normalizar subcategorias de gatos para agrupar visualmente se desejado
-    let cat = tx.categoria;
-    if (isEmergencyCategory(cat)) cat = '🛡️ Reserva de Emergência';
-    else if (cat.startsWith('Pets / Gatos')) cat = '🐾 Pets / Gatos';
+    const cat = (tx.categoria || 'Sem Categoria').trim();
     categoryTotals[cat] = (categoryTotals[cat] || 0) + (parseFloat(tx.valor) || 0);
   });
 
-  // Garante que "Reserva de Emergência" seja sempre a primeira categoria no gráfico
-  const labels = Object.keys(categoryTotals).sort((a, b) => {
-    const aEmg = a.includes(EMERGENCY_CATEGORY) ? 0 : 1;
-    const bEmg = b.includes(EMERGENCY_CATEGORY) ? 0 : 1;
+  // Garante que a categoria de Reserva de Emergência seja sempre a primeira no gráfico
+  const rawNames = Object.keys(categoryTotals).sort((a, b) => {
+    const aEmg = isEmergencyCategory(a) ? 0 : 1;
+    const bEmg = isEmergencyCategory(b) ? 0 : 1;
     if (aEmg !== bEmg) return aEmg - bEmg;
     return categoryTotals[b] - categoryTotals[a];
   });
-  const data = labels.map((l) => categoryTotals[l]);
+  const labels = rawNames.map((name) => {
+    const meta = getCategoryMeta(name);
+    return `${meta.icon || '🏷️'} ${name}`;
+  });
+  const data = rawNames.map((n) => categoryTotals[n]);
+  const colors = rawNames.map((n) => getCategoryMeta(n).color || '#64748b');
 
   if (categoryChartInstance) {
     categoryChartInstance.destroy();
@@ -7562,18 +7801,13 @@ function renderCategoryChart(monthTxs) {
   emptyState.classList.add('hidden');
   chartCanvas.style.display = 'block';
 
-  const palette = [
-    '#10b981', '#06b6d4', '#f59e0b', '#f43f5e', '#8b5cf6',
-    '#ec4899', '#3b82f6', '#14b8a6', '#84cc16', '#64748b'
-  ];
-
   categoryChartInstance = new Chart(chartCanvas, {
     type: 'doughnut',
     data: {
       labels: labels,
       datasets: [{
         data: data,
-        backgroundColor: palette.slice(0, labels.length),
+        backgroundColor: colors,
         borderWidth: 2,
         borderColor: '#ffffff',
         hoverOffset: 6
@@ -7604,6 +7838,672 @@ function renderCategoryChart(monthTxs) {
     }
   });
 }
+
+// ============================================================
+// 6.5 ABA 1.5: PÁGINA EXCLUSIVA DO DASHBOARD DE CATEGORIAS
+// ============================================================
+
+let lastAnalyticsTopCategory = null;
+let activeBudgetRoleFilter = null;
+
+window.setAnalyticsFilterType = function(type) {
+  analyticsFilterType = type || 'despesa';
+  ['despesa', 'receita', 'all'].forEach((key) => {
+    const btn = document.getElementById(`analytics-type-${key}`);
+    if (!btn) return;
+    if (key === analyticsFilterType) {
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition';
+    } else {
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+    }
+  });
+  renderAnalyticsTab();
+};
+
+window.onAnalyticsFilterChange = function() {
+  const statusEl = document.getElementById('analytics-filter-status');
+  const respEl = document.getElementById('analytics-filter-resp');
+  analyticsFilterStatus = statusEl ? statusEl.value : 'all';
+  analyticsFilterResp = respEl ? respEl.value : 'all';
+  renderAnalyticsTab();
+};
+
+window.setAnalyticsChartType = function(mode) {
+  analyticsChartType = mode === 'bar' ? 'bar' : 'doughnut';
+  const btnDoughnut = document.getElementById('analytics-chart-btn-doughnut');
+  const btnBar = document.getElementById('analytics-chart-btn-bar');
+  if (btnDoughnut) {
+    btnDoughnut.className = analyticsChartType === 'doughnut'
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1';
+  }
+  if (btnBar) {
+    btnBar.className = analyticsChartType === 'bar'
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1';
+  }
+  renderAnalyticsTab();
+};
+
+window.onClickTopAnalyticsCategory = function() {
+  if (!lastAnalyticsTopCategory) return;
+  filterTransactionsByCategory(lastAnalyticsTopCategory, {
+    type: analyticsFilterType,
+    status: analyticsFilterStatus,
+    fromAnalytics: true
+  });
+};
+
+function renderAnalyticsTab() {
+  if (!dbState) return;
+  const tabEl = document.getElementById('tab-analytics');
+  if (!tabEl) return;
+
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  const monthLabelEl = document.getElementById('analytics-month-label');
+  if (monthLabelEl) monthLabelEl.textContent = monthObj ? monthObj.label : currentMonth;
+
+  const pausedCardIds = getPausedCardIds();
+  let txs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && !isPausedCardTransaction(tx, pausedCardIds));
+
+  // Filtro de Tipo
+  if (analyticsFilterType === 'despesa') {
+    txs = txs.filter((tx) => tx.tipo === 'despesa');
+  } else if (analyticsFilterType === 'receita') {
+    txs = txs.filter((tx) => tx.tipo === 'receita' || (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita'));
+  }
+
+  // Filtro de Status
+  if (analyticsFilterStatus !== 'all') {
+    txs = txs.filter((tx) => {
+      const info = getTransactionStatusInfo(tx);
+      if (analyticsFilterStatus === 'pendente') return info.statusKey === 'pendente' || info.statusKey === 'hoje';
+      if (analyticsFilterStatus === 'atrasado') return info.statusKey === 'atrasado';
+      if (analyticsFilterStatus === 'pago') return info.statusKey === 'pago';
+      return true;
+    });
+  }
+
+  // Filtro de Responsável
+  if (analyticsFilterResp !== 'all') {
+    txs = txs.filter((tx) => (tx.responsavel || 'Casa') === analyticsFilterResp);
+  }
+
+  // Agrupamento exato por categoria
+  const groupedMap = {};
+  const respTotals = {};
+  let grandTotal = 0;
+
+  txs.forEach((tx) => {
+    const val = parseFloat(tx.valor) || 0;
+    const catName = (tx.categoria || 'Sem Categoria').trim();
+    const statusInfo = getTransactionStatusInfo(tx);
+    const resp = tx.responsavel || 'Casa';
+
+    grandTotal += val;
+    respTotals[resp] = (respTotals[resp] || 0) + val;
+
+    if (!groupedMap[catName]) {
+      groupedMap[catName] = {
+        name: catName,
+        total: 0,
+        count: 0,
+        paidCount: 0,
+        pendingCount: 0,
+        meta: getCategoryMeta(catName)
+      };
+    }
+    groupedMap[catName].total += val;
+    groupedMap[catName].count += 1;
+    if (statusInfo.statusKey === 'pago') groupedMap[catName].paidCount += 1;
+    else groupedMap[catName].pendingCount += 1;
+  });
+
+  const sortedCategories = Object.values(groupedMap).sort((a, b) => b.total - a.total);
+  lastAnalyticsTopCategory = sortedCategories.length > 0 ? sortedCategories[0].name : null;
+
+  // Atualiza os 4 KPIs
+  const totalLabelMap = {
+    despesa: 'Total de Despesas',
+    receita: 'Total de Receitas',
+    all: 'Total Movimentado'
+  };
+  const kpiTotalLabel = document.getElementById('analytics-kpi-total-label');
+  const kpiTotalEl = document.getElementById('analytics-kpi-total');
+  const kpiTotalSub = document.getElementById('analytics-kpi-total-sub');
+  const kpiTopName = document.getElementById('analytics-kpi-top-name');
+  const kpiTopSub = document.getElementById('analytics-kpi-top-sub');
+  const kpiCatCount = document.getElementById('analytics-kpi-cat-count');
+  const kpiTxCount = document.getElementById('analytics-kpi-tx-count');
+  const kpiAvg = document.getElementById('analytics-kpi-avg');
+
+  if (kpiTotalLabel) kpiTotalLabel.textContent = totalLabelMap[analyticsFilterType] || 'Total no Mês';
+  if (kpiTotalEl) kpiTotalEl.textContent = formatBRL(grandTotal);
+  if (kpiTotalSub) kpiTotalSub.textContent = monthObj ? monthObj.label : currentMonth;
+
+  if (sortedCategories.length > 0) {
+    const top = sortedCategories[0];
+    const topPct = grandTotal > 0 ? ((top.total / grandTotal) * 100).toFixed(1) : '0.0';
+    if (kpiTopName) kpiTopName.textContent = `${top.meta.icon || '🏷️'} ${top.name}`;
+    if (kpiTopSub) kpiTopSub.textContent = `${formatBRL(top.total)} (${topPct}%) • Ver extrato →`;
+  } else {
+    if (kpiTopName) kpiTopName.textContent = '—';
+    if (kpiTopSub) kpiTopSub.textContent = 'Sem movimentações no filtro';
+  }
+
+  if (kpiCatCount) kpiCatCount.textContent = String(sortedCategories.length);
+  if (kpiTxCount) kpiTxCount.textContent = String(txs.length);
+  const avgPerCat = sortedCategories.length > 0 ? (grandTotal / sortedCategories.length) : 0;
+  if (kpiAvg) kpiAvg.textContent = `Média: ${formatBRL(avgPerCat)} / categoria`;
+
+  // Renderiza o Gráfico Interativo (Rosca ou Barras)
+  const canvas = document.getElementById('analytics-category-chart');
+  const emptyEl = document.getElementById('analytics-chart-empty');
+  if (analyticsChartInstance) {
+    analyticsChartInstance.destroy();
+    analyticsChartInstance = null;
+  }
+
+  if (canvas) {
+    if (sortedCategories.length === 0) {
+      if (emptyEl) emptyEl.classList.remove('hidden');
+      canvas.style.display = 'none';
+    } else {
+      if (emptyEl) emptyEl.classList.add('hidden');
+      canvas.style.display = 'block';
+
+      const chartLabels = sortedCategories.map((c) => `${c.meta.icon || '🏷️'} ${c.name}`);
+      const chartRawNames = sortedCategories.map((c) => c.name);
+      const chartData = sortedCategories.map((c) => Math.round(c.total * 100) / 100);
+      const chartColors = sortedCategories.map((c) => c.meta.color || '#64748b');
+
+      const handleSelectIndex = (idx) => {
+        if (idx === undefined || idx === null || idx < 0 || idx >= chartRawNames.length) return;
+        const selectedCat = chartRawNames[idx];
+        filterTransactionsByCategory(selectedCat, {
+          type: analyticsFilterType,
+          status: analyticsFilterStatus,
+          fromAnalytics: true
+        });
+      };
+
+      const isBar = analyticsChartType === 'bar';
+
+      analyticsChartInstance = new Chart(canvas, {
+        type: isBar ? 'bar' : 'doughnut',
+        data: {
+          labels: chartLabels,
+          datasets: [{
+            label: totalLabelMap[analyticsFilterType] || 'Valor',
+            data: chartData,
+            backgroundColor: chartColors,
+            borderWidth: isBar ? 0 : 2,
+            borderColor: '#ffffff',
+            borderRadius: isBar ? 8 : 0,
+            hoverOffset: isBar ? 0 : 10
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          indexAxis: isBar ? 'y' : 'x',
+          onHover: (event, elements) => {
+            const target = event?.native?.target;
+            if (target) {
+              target.style.cursor = elements && elements.length > 0 ? 'pointer' : 'default';
+            }
+          },
+          onClick: (_event, elements) => {
+            if (elements && elements.length > 0) {
+              handleSelectIndex(elements[0].index);
+            }
+          },
+          scales: isBar ? {
+            x: {
+              grid: { color: '#f1f5f9' },
+              ticks: {
+                font: { size: 10, family: 'Inter' },
+                callback: (val) => `R$ ${val}`
+              }
+            },
+            y: {
+              grid: { display: false },
+              ticks: { font: { size: 11, family: 'Inter' } }
+            }
+          } : undefined,
+          plugins: {
+            legend: {
+              display: !isBar,
+              position: 'bottom',
+              onHover: (event) => {
+                const target = event?.native?.target;
+                if (target) target.style.cursor = 'pointer';
+              },
+              onClick: (_event, legendItem) => {
+                handleSelectIndex(legendItem.index);
+              },
+              labels: {
+                boxWidth: 12,
+                font: { size: 11, family: 'Inter' },
+                padding: 10
+              }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const val = ctx.raw || 0;
+                  const pct = grandTotal > 0 ? ((val / grandTotal) * 100).toFixed(1) : '0.0';
+                  return ` ${ctx.label}: ${formatBRL(val)} (${pct}%) — Clique p/ extrato`;
+                }
+              }
+            }
+          },
+          cutout: isBar ? undefined : '62%'
+        }
+      });
+    }
+  }
+
+  // Renderiza o Ranking Clicável de Categorias
+  const listContainer = document.getElementById('analytics-categories-list');
+  const searchQuery = (document.getElementById('analytics-cat-search')?.value || '').trim().toLowerCase();
+
+  if (listContainer) {
+    const visibleCategories = searchQuery
+      ? sortedCategories.filter((c) => c.name.toLowerCase().includes(searchQuery))
+      : sortedCategories;
+
+    if (visibleCategories.length === 0) {
+      listContainer.innerHTML = `
+        <div class="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+          <i class="fa-solid fa-folder-open text-2xl mb-2 opacity-50"></i>
+          <p class="text-xs font-semibold text-slate-600">Nenhuma categoria encontrada para este filtro.</p>
+        </div>
+      `;
+    } else {
+      listContainer.innerHTML = visibleCategories.map((cat, idx) => {
+        const pct = grandTotal > 0 ? ((cat.total / grandTotal) * 100) : 0;
+        const pctStr = pct.toFixed(1);
+        const barWidth = Math.max(pct, 2);
+        const color = cat.meta.color || '#10b981';
+
+        return `
+          <div data-cat-name="${escapeHTML(cat.name)}"
+               onclick="filterTransactionsByCategory(this.dataset.catName, { type: '${analyticsFilterType}', status: '${analyticsFilterStatus}', fromAnalytics: true })"
+               class="p-3.5 rounded-2xl bg-slate-50/90 hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-400 transition-all cursor-pointer group active:scale-[0.99]">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-500 flex items-center justify-center shrink-0">
+                  ${idx + 1}º
+                </span>
+                <span class="w-3 h-3 rounded-full shrink-0 shadow-2xs" style="background-color: ${escapeHTML(color)}"></span>
+                <span class="text-base leading-none shrink-0">${escapeHTML(cat.meta.icon || '🏷️')}</span>
+                <div class="min-w-0">
+                  <p class="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-emerald-800 truncate transition">${escapeHTML(cat.name)}</p>
+                  <div class="flex items-center gap-1.5 text-[10px] text-slate-500 flex-wrap">
+                    <span>${cat.count} ${cat.count === 1 ? 'lançamento' : 'lançamentos'}</span>
+                    ${cat.paidCount > 0 ? `<span>•</span><span class="text-emerald-600 font-semibold">${cat.paidCount} pago${cat.paidCount > 1 ? 's' : ''}</span>` : ''}
+                    ${cat.pendingCount > 0 ? `<span>•</span><span class="text-amber-600 font-semibold">${cat.pendingCount} pend.</span>` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-right shrink-0">
+                <p class="text-xs sm:text-sm font-extrabold font-display text-slate-900">${formatBRL(cat.total)}</p>
+                <div class="flex items-center justify-end gap-1.5 text-[11px]">
+                  <span class="font-bold text-slate-500">${pctStr}%</span>
+                  <span class="text-emerald-600 font-bold opacity-80 group-hover:opacity-100 inline-flex items-center gap-0.5">
+                    <span class="hidden sm:inline">Ver extrato</span>
+                    <i class="fa-solid fa-arrow-right text-[9px] group-hover:translate-x-0.5 transition"></i>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="w-full h-2 bg-slate-200/80 rounded-full overflow-hidden">
+              <div class="h-full rounded-full transition-all duration-500" style="width: ${barWidth}%; background-color: ${escapeHTML(color)};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  // Renderiza Distribuição por Responsável
+  const respContainer = document.getElementById('analytics-resp-breakdown');
+  if (respContainer) {
+    const respEmojis = { Casa: '🏡', Victor: '🧔', Rafaela: '👩', Gatos: '🐾', Terceiros: '🤝' };
+    const respEntries = Object.entries(respTotals).sort((a, b) => b[1] - a[1]);
+
+    if (respEntries.length === 0) {
+      respContainer.innerHTML = `<div class="col-span-full text-center text-xs text-slate-400 py-3">Sem dados para o filtro selecionado.</div>`;
+    } else {
+      respContainer.innerHTML = respEntries.map(([resp, total]) => {
+        const pct = grandTotal > 0 ? ((total / grandTotal) * 100).toFixed(1) : '0.0';
+        return `
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
+              <span>${respEmojis[resp] || '📌'} ${escapeHTML(resp)}</span>
+              <span class="text-[11px] text-emerald-700">${pct}%</span>
+            </div>
+            <p class="text-sm sm:text-base font-extrabold font-display text-slate-900">${formatBRL(total)}</p>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+}
+
+// ============================================================
+// 6.6 MODAL EDITOR DE CATEGORIAS (RENOMEAR, CRIAR, EXCLUIR)
+// ============================================================
+
+window.openCategoriesModal = function() {
+  ensureCategoriesSetup();
+  pendingDeleteCategoryId = null;
+  const confirmBox = document.getElementById('cat-delete-confirm-box');
+  if (confirmBox) confirmBox.classList.add('hidden');
+  const searchInput = document.getElementById('cat-editor-search');
+  if (searchInput) searchInput.value = '';
+
+  renderCategoriesEditorList();
+  const modal = document.getElementById('modal-categories');
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeCategoriesModal = function() {
+  pendingDeleteCategoryId = null;
+  const modal = document.getElementById('modal-categories');
+  if (modal) modal.classList.add('hidden');
+};
+
+function renderCategoriesEditorList() {
+  const container = document.getElementById('categories-editor-list');
+  const totalLabel = document.getElementById('cat-editor-total-label');
+  if (!container) return;
+
+  const cats = getAllCategories();
+  const usageCounts = getCategoryUsageCounts();
+
+  if (totalLabel) {
+    totalLabel.textContent = `${cats.length} categoria(s) cadastrada(s)`;
+  }
+
+  container.innerHTML = cats.map((cat) => {
+    const count = usageCounts[(cat.name || '').trim().toLowerCase()] || 0;
+    const isSystemEmergency = cat.role === 'emergency';
+    return `
+      <div class="cat-editor-row flex items-center gap-2 p-2.5 rounded-2xl bg-slate-50 hover:bg-white border border-slate-200/90 hover:border-indigo-200 transition" data-cat-id="${escapeHTML(cat.id)}" data-original-name="${escapeHTML(cat.name)}">
+        <input type="color" value="${escapeHTML(cat.color || '#64748b')}" class="cat-input-color w-8 h-8 p-0.5 rounded-lg border border-slate-200 bg-white cursor-pointer shrink-0" title="Cor da categoria">
+        <input type="text" value="${escapeHTML(cat.icon || '🏷️')}" maxlength="4" class="cat-input-icon w-11 py-1.5 px-1 text-center text-sm bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 shrink-0" title="Emoji / Ícone">
+        <input type="text" value="${escapeHTML(cat.name)}" placeholder="Nome da categoria" class="cat-input-name flex-1 min-w-0 py-1.5 px-3 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+        <span class="hidden sm:inline-flex items-center px-2 py-1 rounded-lg text-[10px] font-bold ${count > 0 ? 'bg-indigo-50 text-indigo-700 border border-indigo-100' : 'bg-slate-100 text-slate-400'} whitespace-nowrap shrink-0" title="Quantidade de lançamentos e contas usando esta categoria">
+          ${count} uso${count === 1 ? '' : 's'}
+        </span>
+        ${isSystemEmergency ? `
+          <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0" title="Categoria principal da Reserva de Emergência (pode renomear livremente)">
+            <i class="fa-solid fa-shield-halved text-xs"></i>
+          </span>
+        ` : `
+          <button type="button" onclick="requestDeleteCategory('${escapeHTML(cat.id)}')" class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition shrink-0" title="Excluir categoria">
+            <i class="fa-solid fa-trash text-xs"></i>
+          </button>
+        `}
+      </div>
+    `;
+  }).join('');
+}
+
+window.filterCategoriesEditorRows = function() {
+  const q = (document.getElementById('cat-editor-search')?.value || '').trim().toLowerCase();
+  const rows = document.querySelectorAll('#categories-editor-list .cat-editor-row');
+  rows.forEach((row) => {
+    const currentName = (row.querySelector('.cat-input-name')?.value || '').toLowerCase();
+    const origName = (row.getAttribute('data-original-name') || '').toLowerCase();
+    if (!q || currentName.includes(q) || origName.includes(q)) {
+      row.classList.remove('hidden');
+    } else {
+      row.classList.add('hidden');
+    }
+  });
+};
+
+window.handleAddCategory = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  ensureCategoriesSetup();
+
+  const nameInput = document.getElementById('new-cat-name');
+  const iconInput = document.getElementById('new-cat-icon');
+  const colorInput = document.getElementById('new-cat-color');
+
+  const name = (nameInput?.value || '').trim();
+  const icon = (iconInput?.value || '🏷️').trim() || '🏷️';
+  const color = colorInput?.value || '#10b981';
+
+  if (!name) {
+    showToast('Digite um nome para a nova categoria!', 'warning');
+    return;
+  }
+
+  const alreadyExists = dbState.categories.some((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+  if (alreadyExists) {
+    showToast(`Já existe uma categoria chamada "${name}".`, 'warning');
+    return;
+  }
+
+  dbState.categories.push({
+    id: `cat_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    icon,
+    color,
+    role: null
+  });
+
+  if (nameInput) nameInput.value = '';
+  saveDatabase(currentUser);
+  renderCategoriesEditorList();
+  showToast(`Categoria "${name}" criada com sucesso!`, 'success');
+};
+
+window.handleSaveAllCategories = function() {
+  ensureCategoriesSetup();
+  const rows = Array.from(document.querySelectorAll('#categories-editor-list .cat-editor-row'));
+  if (rows.length === 0) return;
+
+  const newNamesSet = new Set();
+  const updates = [];
+
+  for (const row of rows) {
+    const id = row.getAttribute('data-cat-id');
+    const newName = (row.querySelector('.cat-input-name')?.value || '').trim();
+    const newIcon = (row.querySelector('.cat-input-icon')?.value || '🏷️').trim() || '🏷️';
+    const newColor = row.querySelector('.cat-input-color')?.value || '#64748b';
+
+    if (!newName) {
+      showToast('Nenhuma categoria pode ficar com o nome em branco.', 'error');
+      row.querySelector('.cat-input-name')?.focus();
+      return;
+    }
+
+    const lower = newName.toLowerCase();
+    if (newNamesSet.has(lower)) {
+      showToast(`Nome duplicado encontrado: "${newName}". Use nomes diferentes para cada categoria.`, 'error');
+      row.querySelector('.cat-input-name')?.focus();
+      return;
+    }
+    newNamesSet.add(lower);
+
+    updates.push({ id, newName, newIcon, newColor });
+  }
+
+  // Mapa atômico oldNameLower -> newName para suportar até trocas cruzadas entre categorias
+  const renameMap = {};
+  let renamedCount = 0;
+
+  updates.forEach(({ id, newName, newIcon, newColor }) => {
+    const cat = dbState.categories.find((c) => c.id === id);
+    if (!cat) return;
+    const oldName = (cat.name || '').trim();
+    if (oldName !== newName) {
+      renameMap[oldName.toLowerCase()] = newName;
+      renamedCount++;
+    }
+    cat.name = newName;
+    cat.icon = newIcon;
+    cat.color = newColor;
+  });
+
+  let updatedItemsCount = 0;
+  if (Object.keys(renameMap).length > 0) {
+    // Atualiza todas as transações de todos os meses
+    (dbState.transactions || []).forEach((tx) => {
+      const key = (tx.categoria || '').trim().toLowerCase();
+      if (renameMap[key]) {
+        tx.categoria = renameMap[key];
+        updatedItemsCount++;
+      }
+    });
+
+    // Atualiza todas as contas recorrentes e seus overrides mensais
+    (dbState.recurringBills || []).forEach((bill) => {
+      const key = (bill.categoria || '').trim().toLowerCase();
+      if (renameMap[key]) {
+        bill.categoria = renameMap[key];
+        updatedItemsCount++;
+      }
+      if (bill.monthlyOverrides) {
+        Object.values(bill.monthlyOverrides).forEach((ov) => {
+          if (ov && ov.categoria) {
+            const ovKey = ov.categoria.trim().toLowerCase();
+            if (renameMap[ovKey]) {
+              ov.categoria = renameMap[ovKey];
+            }
+          }
+        });
+      }
+    });
+
+    // Se o Extrato estiver filtrado por uma categoria renomeada, atualiza o filtro também
+    const filterCatEl = document.getElementById('filter-category');
+    if (filterCatEl && filterCatEl.value && filterCatEl.value !== 'all') {
+      const mapped = renameMap[filterCatEl.value.trim().toLowerCase()];
+      if (mapped) {
+        updateCategoryDropdowns();
+        filterCatEl.value = mapped;
+      }
+    }
+  }
+
+  saveDatabase(currentUser);
+  closeCategoriesModal();
+
+  if (renamedCount > 0) {
+    showToast(`${renamedCount} categoria(s) renomeada(s) e ${updatedItemsCount} lançamento(s) atualizado(s)!`, 'success');
+  } else {
+    showToast('Alterações das categorias salvas com sucesso!', 'success');
+  }
+};
+
+window.requestDeleteCategory = function(catId) {
+  ensureCategoriesSetup();
+  if (dbState.categories.length <= 1) {
+    showToast('Você precisa manter pelo menos 1 categoria cadastrada.', 'warning');
+    return;
+  }
+
+  const cat = dbState.categories.find((c) => c.id === catId);
+  if (!cat) return;
+
+  pendingDeleteCategoryId = catId;
+  const usageCounts = getCategoryUsageCounts();
+  const count = usageCounts[(cat.name || '').trim().toLowerCase()] || 0;
+
+  const box = document.getElementById('cat-delete-confirm-box');
+  const targetNameEl = document.getElementById('cat-delete-target-name');
+  const usageMsgEl = document.getElementById('cat-delete-usage-msg');
+  const reassignGroup = document.getElementById('cat-delete-reassign-group');
+  const reassignSelect = document.getElementById('cat-delete-reassign-select');
+
+  if (targetNameEl) targetNameEl.textContent = cat.name;
+  if (usageMsgEl) {
+    usageMsgEl.textContent = count > 0
+      ? `Esta categoria está sendo usada em ${count} lançamento(s)/conta(s). Escolha para qual categoria movê-los:`
+      : 'Nenhum lançamento utiliza esta categoria. Ela será removida imediatamente.';
+  }
+
+  if (reassignGroup && reassignSelect) {
+    if (count > 0) {
+      const others = dbState.categories.filter((c) => c.id !== catId);
+      const defaultOther = others.find((c) => c.role === 'outros') || others[0];
+      reassignSelect.innerHTML = others
+        .map((c) => `<option value="${escapeHTML(c.name)}" ${defaultOther && c.id === defaultOther.id ? 'selected' : ''}>${escapeHTML(c.icon || '🏷️')} ${escapeHTML(c.name)}</option>`)
+        .join('');
+      reassignGroup.classList.remove('hidden');
+    } else {
+      reassignGroup.classList.add('hidden');
+    }
+  }
+
+  if (box) box.classList.remove('hidden');
+};
+
+window.cancelDeleteCategory = function() {
+  pendingDeleteCategoryId = null;
+  const box = document.getElementById('cat-delete-confirm-box');
+  if (box) box.classList.add('hidden');
+};
+
+window.confirmDeleteCategory = function() {
+  if (!pendingDeleteCategoryId) return;
+  const cat = dbState.categories.find((c) => c.id === pendingDeleteCategoryId);
+  if (!cat) return;
+
+  const oldLower = (cat.name || '').trim().toLowerCase();
+  const reassignSelect = document.getElementById('cat-delete-reassign-select');
+  const fallbackCat = dbState.categories.find((c) => c.id !== cat.id && c.role === 'outros')
+    || dbState.categories.find((c) => c.id !== cat.id);
+  const targetCategory = (reassignSelect && reassignSelect.value) || (fallbackCat ? fallbackCat.name : 'Outros');
+
+  // Move lançamentos e contas recorrentes para a categoria escolhida
+  (dbState.transactions || []).forEach((tx) => {
+    if ((tx.categoria || '').trim().toLowerCase() === oldLower) {
+      tx.categoria = targetCategory;
+    }
+  });
+  (dbState.recurringBills || []).forEach((bill) => {
+    if ((bill.categoria || '').trim().toLowerCase() === oldLower) {
+      bill.categoria = targetCategory;
+    }
+    if (bill.monthlyOverrides) {
+      Object.values(bill.monthlyOverrides).forEach((ov) => {
+        if (ov && (ov.categoria || '').trim().toLowerCase() === oldLower) {
+          ov.categoria = targetCategory;
+        }
+      });
+    }
+  });
+
+  dbState.categories = dbState.categories.filter((c) => c.id !== pendingDeleteCategoryId);
+  pendingDeleteCategoryId = null;
+
+  const box = document.getElementById('cat-delete-confirm-box');
+  if (box) box.classList.add('hidden');
+
+  saveDatabase(currentUser);
+  renderCategoriesEditorList();
+  showToast(`Categoria "${cat.name}" excluída com sucesso!`, 'info');
+};
+
+window.resetDefaultCategories = function() {
+  if (!confirm('Deseja restaurar a lista padrão de categorias (ícones, cores e nomes originais)? Suas categorias personalizadas ainda em uso serão mantidas automaticamente.')) {
+    return;
+  }
+  dbState.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+  ensureCategoriesSetup();
+  saveDatabase(currentUser);
+  renderCategoriesEditorList();
+  showToast('Categorias padrão restauradas!', 'info');
+};
 
 function renderRecentDashboardTransactions(monthTxs) {
   const container = document.getElementById('dashboard-recent-transactions');
@@ -7708,7 +8608,46 @@ function renderTransactionsTab() {
   }
 
   if (catVal !== 'all') {
-    filtered = filtered.filter((tx) => (tx.categoria || '').includes(catVal));
+    activeBudgetRoleFilter = null;
+    const targetLower = catVal.trim().toLowerCase();
+    filtered = filtered.filter((tx) => (tx.categoria || '').trim().toLowerCase() === targetLower);
+  } else if (activeBudgetRoleFilter) {
+    const roleKey = activeBudgetRoleFilter;
+    filtered = filtered.filter((tx) => {
+      if (tx.tipo !== 'despesa') return false;
+      const c = tx.categoria || '';
+      if (roleKey === 'pets') return categoryHasRole(c, 'pets') || c.includes('Pets') || c.includes('Gatos');
+      if (roleKey === 'mercado') return categoryHasRole(c, 'mercado') || c.includes('Mercado');
+      if (roleKey === 'delivery') return categoryHasRole(c, 'delivery') || c.includes('Delivery') || c.includes('Fastfood');
+      if (roleKey === 'lazer') return categoryHasRole(c, 'lazer') || c.includes('Lazer');
+      return true;
+    });
+  }
+
+  // Banner de Categoria Filtrada no topo do Extrato
+  const catBanner = document.getElementById('extrato-active-cat-banner');
+  const catBannerDot = document.getElementById('extrato-active-cat-dot');
+  const catBannerName = document.getElementById('extrato-active-cat-name');
+  if (catBanner) {
+    if (catVal !== 'all') {
+      const meta = getCategoryMeta(catVal);
+      if (catBannerDot) catBannerDot.style.backgroundColor = meta.color || '#10b981';
+      if (catBannerName) catBannerName.textContent = `${meta.icon || '🏷️'} ${catVal}`;
+      catBanner.classList.remove('hidden');
+    } else if (activeBudgetRoleFilter) {
+      const budgetLabels = {
+        pets: { icon: '🐾', label: 'Teto: Pets / Gatos', color: '#ec4899' },
+        mercado: { icon: '🛒', label: 'Teto: Supermercado & Feira', color: '#22c55e' },
+        delivery: { icon: '🛵', label: 'Teto: Delivery & Restaurantes', color: '#f97316' },
+        lazer: { icon: '🍿', label: 'Teto: Lazer & Passeios', color: '#8b5cf6' }
+      };
+      const bInfo = budgetLabels[activeBudgetRoleFilter] || { icon: '🎯', label: activeBudgetRoleFilter, color: '#10b981' };
+      if (catBannerDot) catBannerDot.style.backgroundColor = bInfo.color;
+      if (catBannerName) catBannerName.textContent = `${bInfo.icon} ${bInfo.label}`;
+      catBanner.classList.remove('hidden');
+    } else {
+      catBanner.classList.add('hidden');
+    }
   }
 
   if (payVal !== 'all') {
@@ -7752,7 +8691,7 @@ function renderTransactionsTab() {
   const countLabel = document.getElementById('transactions-count-label');
   const totalLabel = document.getElementById('transactions-total-label');
   const btnClear = document.getElementById('btn-clear-filters');
-  const isAnyFilterActive = typeVal !== 'all' || catVal !== 'all' || payVal !== 'all' || statusVal !== 'all' || searchVal !== '';
+  const isAnyFilterActive = typeVal !== 'all' || catVal !== 'all' || !!activeBudgetRoleFilter || payVal !== 'all' || statusVal !== 'all' || searchVal !== '';
 
   if (btnClear) {
     if (isAnyFilterActive) btnClear.classList.remove('hidden');
@@ -8064,9 +9003,100 @@ function formatPaymentMethodName(method, cardMap) {
 }
 
 /**
+ * Navega para o Extrato filtrado diretamente pela categoria clicada no Dashboard
+ */
+window.filterTransactionsByCategory = function(categoryName, options = {}) {
+  if (!categoryName) return;
+
+  ensureCategoriesSetup();
+  updateCategoryDropdowns();
+  activeBudgetRoleFilter = null;
+
+  // Muda para a aba Extrato
+  switchTab('transactions');
+
+  // Marca origem para exibir o botão "Voltar ao Dashboard"
+  cameFromAnalytics = !!options.fromAnalytics;
+  const backBtn = document.getElementById('btn-back-to-analytics');
+  if (backBtn) {
+    if (cameFromAnalytics) backBtn.classList.remove('hidden');
+    else backBtn.classList.add('hidden');
+  }
+
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
+
+  if (searchInput) searchInput.value = '';
+  if (paySelect) paySelect.value = 'all';
+
+  // Aplica tipo coerente com o filtro ativo no Dashboard (despesa / receita / all)
+  if (typeSelect) {
+    if (options.type === 'despesa') typeSelect.value = 'despesa';
+    else if (options.type === 'receita') typeSelect.value = 'receita';
+    else typeSelect.value = 'all';
+  }
+
+  // Aplica status caso tenha sido filtrado no Dashboard
+  if (statusSelect) {
+    statusSelect.value = options.status && options.status !== 'all' ? options.status : 'all';
+  }
+
+  // Seleciona a categoria exata (criando option temporária se necessário)
+  if (catSelect) {
+    const hasOpt = Array.from(catSelect.options).some((opt) => opt.value === categoryName);
+    if (!hasOpt) {
+      const opt = document.createElement('option');
+      opt.value = categoryName;
+      opt.textContent = `🏷️ ${categoryName}`;
+      catSelect.appendChild(opt);
+    }
+    catSelect.value = categoryName;
+  }
+
+  renderTransactionsTab();
+  showToast(`Extrato filtrado por: ${categoryName}`, 'info');
+
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+};
+
+/**
+ * Navega para o Extrato filtrado pelo grupo de um Teto Mensal clicado
+ */
+window.filterTransactionsByBudget = function(budgetKey) {
+  if (!budgetKey) return;
+  switchTab('transactions');
+
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
+
+  if (searchInput) searchInput.value = '';
+  if (typeSelect) typeSelect.value = 'despesa';
+  if (catSelect) catSelect.value = 'all';
+  if (paySelect) paySelect.value = 'all';
+  if (statusSelect) statusSelect.value = 'all';
+
+  activeBudgetRoleFilter = budgetKey;
+  renderTransactionsTab();
+
+  const names = { pets: 'Pets / Gatos', mercado: 'Supermercado & Feira', delivery: 'Delivery & Restaurantes', lazer: 'Lazer & Passeios' };
+  showToast(`Filtrando extrato por: ${names[budgetKey] || budgetKey}`, 'info');
+
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+};
+
+/**
  * Navega para o Extrato aplicando o filtro correspondente ao KPI clicado no Dashboard
  */
 function filterTransactionsByKPI(kpiType) {
+  activeBudgetRoleFilter = null;
   // 1. Muda para a aba de Extrato & Lançamentos
   switchTab('transactions');
 
@@ -8114,6 +9144,7 @@ function filterTransactionsByKPI(kpiType) {
  * Limpa todos os filtros ativos e exibe todos os lançamentos do mês
  */
 function clearTransactionFilters() {
+  activeBudgetRoleFilter = null;
   const searchInput = document.getElementById('filter-search');
   const typeSelect = document.getElementById('filter-type');
   const catSelect = document.getElementById('filter-category');
@@ -11489,7 +12520,7 @@ function onTxTypeChange(type, isEditing = false) {
   if (type === 'terceiros') {
     if (terceiroOptions) terceiroOptions.classList.remove('hidden');
     if (!isEditing) {
-      catSelect.value = 'Terceiros / Empréstimos';
+      catSelect.value = getCategoryNameByRole('terceiros', 'Terceiros / Empréstimos');
       if (respSelect) respSelect.value = 'Terceiros';
     }
     if (installmentGroup) {
@@ -11501,10 +12532,22 @@ function onTxTypeChange(type, isEditing = false) {
   } else {
     if (terceiroOptions) terceiroOptions.classList.add('hidden');
     if (type === 'receita') {
-      if (!isEditing) catSelect.value = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
+      if (!isEditing) {
+        const preferredSalary = currentUser === 'Victor'
+          ? (getAllCategories().find((c) => c.id === 'cat_salario_victor')?.name || 'Salário Victor')
+          : (getAllCategories().find((c) => c.id === 'cat_salario_rafaela')?.name || 'Salário Rafaela');
+        if (Array.from(catSelect.options).some((o) => o.value === preferredSalary)) {
+          catSelect.value = preferredSalary;
+        }
+      }
       if (installmentGroup) installmentGroup.classList.add('hidden');
     } else {
-      if (!isEditing) catSelect.value = EMERGENCY_CATEGORY;
+      if (!isEditing) {
+        const emgCat = getEmergencyCategoryName();
+        if (Array.from(catSelect.options).some((o) => o.value === emgCat)) {
+          catSelect.value = emgCat;
+        }
+      }
       if (installmentGroup) {
         if (isEditing) installmentGroup.classList.add('hidden');
         else installmentGroup.classList.remove('hidden');
@@ -12222,6 +13265,7 @@ function importBackupJSON(event) {
       if (imported && imported.cards && imported.transactions) {
         dbState = imported;
         ensureEmergencyFundSetup();
+        ensureCategoriesSetup();
         normalizeCardLinksInDatabase();
         saveDatabase(currentUser);
         showToast('Backup importado e sincronizado com sucesso!', 'success');
@@ -12261,6 +13305,8 @@ function handleUpdatePin(e) {
 function resetToFactoryData() {
   if (confirm('Atenção: Deseja restaurar os dados de demonstração originais? Isso substituirá as alterações atuais.')) {
     dbState = JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+    ensureEmergencyFundSetup();
+    ensureCategoriesSetup();
     saveDatabase(currentUser);
     showToast('Dados restaurados para o padrão!', 'info');
   }

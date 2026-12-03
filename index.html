@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=22">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -244,8 +244,12 @@
               <span id="badge-emergency-pending-desktop" class="hidden w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             </button>
             <button type="button" onclick="switchTab('dashboard')" id="nav-desktop-dashboard" class="desktop-nav-btn active px-3 py-2 text-xs xl:text-sm font-semibold rounded-lg text-emerald-700 bg-emerald-50 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-chart-pie"></i>
+              <i class="fa-solid fa-house"></i>
               <span>Visão Mensal</span>
+            </button>
+            <button type="button" onclick="switchTab('analytics')" id="nav-desktop-analytics" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-chart-pie text-emerald-600"></i>
+              <span>Dashboard</span>
             </button>
             <button type="button" onclick="switchTab('transactions')" id="nav-desktop-transactions" class="desktop-nav-btn px-3 py-2 text-xs xl:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5">
               <i class="fa-solid fa-list-check"></i>
@@ -747,16 +751,25 @@
         <!-- CHARTS & TETOS MENSAIS SECTION -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           
-          <!-- Rosca: Distribuição de Despesas (5 colunas lg) -->
-          <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col justify-between">
-            <div class="flex items-center justify-between mb-4">
+          <!-- Rosca: Distribuição de Despesas (5 colunas lg) — Clicável para abrir Página Exclusiva do Dashboard -->
+          <div onclick="switchTab('analytics')" class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md flex flex-col justify-between cursor-pointer transition-all group">
+            <div class="flex items-start justify-between gap-2 mb-3">
               <div>
-                <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Categoria</h3>
-                <p class="text-xs text-slate-500">Gastos do mês selecionado</p>
+                <h3 class="text-sm font-bold text-slate-900 font-display group-hover:text-emerald-700 transition flex items-center gap-1.5">
+                  <span>Distribuição por Categoria</span>
+                  <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-emerald-600 opacity-70 group-hover:opacity-100 transition"></i>
+                </h3>
+                <p class="text-xs text-slate-500">Clique para abrir a página exclusiva do Dashboard</p>
               </div>
-              <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium" id="chart-month-label">
-                Nov/2026
-              </span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="event.stopPropagation(); openCategoriesModal();" class="text-[11px] font-semibold text-slate-600 hover:text-emerald-700 bg-slate-100 hover:bg-emerald-50 px-2 py-1 rounded-lg border border-slate-200 hover:border-emerald-200 transition flex items-center gap-1" title="Renomear ou gerenciar categorias">
+                  <i class="fa-solid fa-tags text-[10px]"></i>
+                  <span class="hidden sm:inline">Categorias</span>
+                </button>
+                <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium" id="chart-month-label">
+                  Nov/2026
+                </span>
+              </div>
             </div>
             <div class="relative flex items-center justify-center my-auto min-h-[220px]">
               <canvas id="category-chart"></canvas>
@@ -764,6 +777,13 @@
                 <i class="fa-solid fa-chart-pie text-3xl mb-2 opacity-50"></i>
                 <p class="text-xs">Nenhum gasto neste mês</p>
               </div>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+              <span class="text-slate-500">Toque para ver o ranking completo e filtrar</span>
+              <span class="font-bold text-emerald-600 group-hover:translate-x-0.5 transition inline-flex items-center gap-1">
+                <span>Abrir Dashboard</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </span>
             </div>
           </div>
 
@@ -784,11 +804,11 @@
 
             <div class="space-y-4">
               <!-- TETO 1: PETS / GATOS -->
-              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div onclick="filterTransactionsByBudget('pets')" class="p-3.5 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="text-base">🐾</span>
-                    <span class="text-xs font-bold text-slate-800">Pets / Gatos (Ração, Areia, Veterinário)</span>
+                    <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition">Pets / Gatos (Ração, Areia, Veterinário)</span>
                   </div>
                   <div class="text-right">
                     <span id="budget-pets-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
@@ -806,11 +826,11 @@
               </div>
 
               <!-- TETO 2: MERCADO -->
-              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div onclick="filterTransactionsByBudget('mercado')" class="p-3.5 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="text-base">🛒</span>
-                    <span class="text-xs font-bold text-slate-800">Supermercado &amp; Feira</span>
+                    <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition">Supermercado &amp; Feira</span>
                   </div>
                   <div class="text-right">
                     <span id="budget-mercado-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
@@ -827,11 +847,11 @@
               </div>
 
               <!-- TETO 3: DELIVERY -->
-              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div onclick="filterTransactionsByBudget('delivery')" class="p-3.5 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="text-base">🛵</span>
-                    <span class="text-xs font-bold text-slate-800">Delivery &amp; Restaurantes</span>
+                    <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition">Delivery &amp; Restaurantes</span>
                   </div>
                   <div class="text-right">
                     <span id="budget-delivery-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
@@ -848,11 +868,11 @@
               </div>
 
               <!-- TETO 4: LAZER & PASSEIOS -->
-              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div onclick="filterTransactionsByBudget('lazer')" class="p-3.5 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="text-base">🍿</span>
-                    <span class="text-xs font-bold text-slate-800">Lazer &amp; Passeios</span>
+                    <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition">Lazer &amp; Passeios</span>
                   </div>
                   <div class="text-right">
                     <span id="budget-lazer-spent" class="text-xs font-bold text-slate-900">R$ 0,00</span>
@@ -893,20 +913,234 @@
 
 
       <!-- ========================================== -->
+      <!-- ABA 1.5: DASHBOARD DE CATEGORIAS (PÁGINA)  -->
+      <!-- ========================================== -->
+      <section id="tab-analytics" class="hidden space-y-6 animate-fade-in">
+
+        <!-- Hero / Cabeçalho da Página Exclusiva do Dashboard -->
+        <div class="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 rounded-3xl p-5 sm:p-7 text-white shadow-xl border border-emerald-500/20 relative overflow-hidden">
+          <div class="absolute -right-12 -top-12 w-56 h-56 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="absolute -left-10 -bottom-10 w-44 h-44 bg-teal-400/10 rounded-full blur-2xl pointer-events-none"></div>
+
+          <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30">
+                  <i class="fa-solid fa-chart-pie"></i>
+                  <span>Página Exclusiva • Dashboard</span>
+                </span>
+                <span id="analytics-month-label" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-slate-200 border border-white/15">
+                  Novembro / 2026
+                </span>
+              </div>
+              <h2 class="text-xl sm:text-2xl font-extrabold font-display tracking-tight text-white">
+                Dashboard de Categorias
+              </h2>
+              <p class="text-xs sm:text-sm text-emerald-100/80 max-w-2xl">
+                Clique em qualquer categoria no gráfico ou no ranking abaixo para abrir o <strong>Extrato filtrado</strong> automaticamente por aquela categoria.
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap shrink-0">
+              <button type="button" onclick="openCategoriesModal()" class="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-950/30 active:scale-95 transition flex items-center gap-2">
+                <i class="fa-solid fa-tags"></i>
+                <span>Editar / Renomear Categorias</span>
+              </button>
+              <button type="button" onclick="switchTab('transactions')" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm border border-white/15 active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-list-check text-xs"></i>
+                <span>Ver Extrato</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de Filtros do Dashboard -->
+        <div class="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <!-- Tipo: Despesas / Receitas / Todas -->
+          <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 self-start">
+            <button type="button" onclick="setAnalyticsFilterType('despesa')" id="analytics-type-despesa" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition">
+              Despesas
+            </button>
+            <button type="button" onclick="setAnalyticsFilterType('receita')" id="analytics-type-receita" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+              Receitas
+            </button>
+            <button type="button" onclick="setAnalyticsFilterType('all')" id="analytics-type-all" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+              Tudo
+            </button>
+          </div>
+
+          <!-- Filtros de Status, Responsável & Modo do Gráfico -->
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="analytics-filter-status" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="all">Todos os Status</option>
+              <option value="pago">✅ Pagos / Recebidos</option>
+              <option value="pendente">⏳ Pendentes</option>
+              <option value="atrasado">⚠️ Em Atraso</option>
+            </select>
+
+            <select id="analytics-filter-resp" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="all">Todos os Responsáveis</option>
+              <option value="Casa">🏡 Casa</option>
+              <option value="Victor">🧔 Victor</option>
+              <option value="Rafaela">👩 Rafaela</option>
+              <option value="Gatos">🐾 Gatos</option>
+              <option value="Terceiros">🤝 Terceiros</option>
+            </select>
+
+            <div class="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button type="button" onclick="setAnalyticsChartType('doughnut')" id="analytics-chart-btn-doughnut" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1" title="Gráfico de Rosca">
+                <i class="fa-solid fa-chart-pie"></i>
+                <span class="hidden sm:inline">Rosca</span>
+              </button>
+              <button type="button" onclick="setAnalyticsChartType('bar')" id="analytics-chart-btn-bar" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1" title="Gráfico de Barras">
+                <i class="fa-solid fa-chart-bar"></i>
+                <span class="hidden sm:inline">Barras</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 KPIs do Dashboard -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm">
+            <span id="analytics-kpi-total-label" class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Total de Despesas</span>
+            <p id="analytics-kpi-total" class="text-lg sm:text-2xl font-extrabold font-display text-slate-900 mt-1 truncate">R$ 0,00</p>
+            <p id="analytics-kpi-total-sub" class="text-[11px] text-slate-400 mt-0.5">No mês selecionado</p>
+          </div>
+
+          <div id="analytics-kpi-top-card" onclick="onClickTopAnalyticsCategory()" class="bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md transition cursor-pointer group">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Maior Categoria</span>
+              <i class="fa-solid fa-arrow-right text-[10px] text-emerald-600 opacity-0 group-hover:opacity-100 transition"></i>
+            </div>
+            <p id="analytics-kpi-top-name" class="text-sm sm:text-base font-extrabold font-display text-emerald-700 mt-1 truncate">—</p>
+            <p id="analytics-kpi-top-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">Clique para filtrar extrato</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Categorias Ativas</span>
+            <p id="analytics-kpi-cat-count" class="text-lg sm:text-2xl font-extrabold font-display text-indigo-700 mt-1">0</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Com movimentação no mês</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm">
+            <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Lançamentos</span>
+            <p id="analytics-kpi-tx-count" class="text-lg sm:text-2xl font-extrabold font-display text-slate-800 mt-1">0</p>
+            <p id="analytics-kpi-avg" class="text-[11px] text-slate-400 mt-0.5">Média: R$ 0,00 / categoria</p>
+          </div>
+        </div>
+
+        <!-- Área Principal: Gráfico Interativo + Ranking Clicável de Categorias -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+          <!-- Gráfico Principal (5 colunas lg) -->
+          <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display">Gráfico por Categoria</h3>
+                <p class="text-xs text-slate-500">Clique em uma fatia ou barra para abrir o Extrato</p>
+              </div>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Interativo
+              </span>
+            </div>
+
+            <div class="relative flex items-center justify-center min-h-[320px] sm:min-h-[360px]">
+              <canvas id="analytics-category-chart"></canvas>
+              <div id="analytics-chart-empty" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-center p-4">
+                <i class="fa-solid fa-chart-pie text-4xl mb-2 opacity-40"></i>
+                <p class="text-sm font-semibold text-slate-600">Nenhuma movimentação encontrada</p>
+                <p class="text-xs text-slate-400 mt-1">Tente alterar os filtros ou selecionar outro mês.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ranking Detalhado Clicável por Categoria (7 colunas lg) -->
+          <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display">Ranking Completo por Categoria</h3>
+                <p class="text-xs text-slate-500">Toque em qualquer categoria para ir ao Extrato filtrado</p>
+              </div>
+              <div class="relative w-full sm:w-52">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                  <i class="fa-solid fa-magnifying-glass text-[11px]"></i>
+                </span>
+                <input type="text" id="analytics-cat-search" oninput="renderAnalyticsTab()" placeholder="Buscar categoria..." class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              </div>
+            </div>
+
+            <div id="analytics-categories-list" class="space-y-2.5">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Resumo por Responsável -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Responsável</h3>
+              <p class="text-xs text-slate-500">Quanto cada centro de custo representa no filtro atual</p>
+            </div>
+          </div>
+          <div id="analytics-resp-breakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+      </section>
+
+
+      <!-- ========================================== -->
       <!-- ABA 2: EXTRATO & LANÇAMENTOS               -->
       <!-- ========================================== -->
       <section id="tab-transactions" class="hidden space-y-4 animate-fade-in">
         
         <!-- Header & Action Row -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
-          <div>
-            <h2 class="text-base font-bold text-slate-900 font-display">Extrato Completo do Mês</h2>
-            <p class="text-xs text-slate-500">Filtre, pesquise e acompanhe quem fez cada lançamento</p>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <button type="button" id="btn-back-to-analytics" onclick="switchTab('analytics')" class="hidden px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs active:scale-95 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-arrow-left text-[11px]"></i>
+              <span>Voltar ao Dashboard</span>
+            </button>
+            <div>
+              <h2 class="text-base font-bold text-slate-900 font-display">Extrato Completo do Mês</h2>
+              <p class="text-xs text-slate-500">Filtre, pesquise e acompanhe quem fez cada lançamento</p>
+            </div>
           </div>
-          <button type="button" onclick="openTransactionModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition flex items-center justify-center gap-2 self-start sm:self-auto">
-            <i class="fa-solid fa-plus text-xs"></i>
-            <span>Novo Lançamento</span>
-          </button>
+          <div class="flex items-center gap-2 self-start sm:self-auto">
+            <button type="button" onclick="openCategoriesModal()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs active:scale-95 transition flex items-center gap-1.5" title="Editar ou renomear categorias">
+              <i class="fa-solid fa-tags text-xs text-emerald-600"></i>
+              <span class="hidden sm:inline">Categorias</span>
+            </button>
+            <button type="button" onclick="openTransactionModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition flex items-center justify-center gap-2">
+              <i class="fa-solid fa-plus text-xs"></i>
+              <span>Novo Lançamento</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Banner de Categoria Filtrada (Exibido quando filtrado por categoria) -->
+        <div id="extrato-active-cat-banner" class="hidden bg-emerald-50/90 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span id="extrato-active-cat-dot" class="w-3.5 h-3.5 rounded-full flex-shrink-0 bg-emerald-500"></span>
+            <div class="min-w-0">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Extrato Filtrado por Categoria</span>
+              <p id="extrato-active-cat-name" class="text-sm font-extrabold text-emerald-950 truncate">Categoria</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="switchTab('analytics')" class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition flex items-center gap-1.5">
+              <i class="fa-solid fa-chart-pie text-[11px]"></i>
+              <span>Dashboard</span>
+            </button>
+            <button type="button" onclick="clearTransactionFilters()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5">
+              <i class="fa-solid fa-xmark text-[11px]"></i>
+              <span>Mostrar Todas</span>
+            </button>
+          </div>
         </div>
 
         <!-- Filtros Rápidos -->
@@ -1601,6 +1835,33 @@
       <!-- ABA 5: COMPARTILHAR & EXCEL / CONFIGS      -->
       <!-- ========================================== -->
       <section id="tab-settings" class="hidden space-y-6 animate-fade-in">
+
+        <!-- GERENCIAR & RENOMEAR CATEGORIAS -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-xl flex-shrink-0 shadow-md shadow-indigo-600/20">
+                <i class="fa-solid fa-tags"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-base font-bold text-slate-900 font-display">Gerenciar &amp; Renomear Categorias</h3>
+                  <span id="settings-categories-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">20 categorias</span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Renomeie qualquer categoria, personalize ícones e cores, crie novas ou exclua. Todos os lançamentos, contas fixas e gráficos são atualizados automaticamente!
+                </p>
+              </div>
+            </div>
+            <button type="button" onclick="openCategoriesModal()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md shadow-indigo-600/20 active:scale-95 transition flex items-center gap-2 whitespace-nowrap self-stretch sm:self-auto justify-center">
+              <i class="fa-solid fa-pen-to-square"></i>
+              <span>Editar Categorias</span>
+            </button>
+          </div>
+          <div id="settings-categories-preview" class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+            <!-- Populated via JS -->
+          </div>
+        </div>
         
         <!-- EXPORTAÇÃO EXCEL (.XLSX) -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm">
@@ -1791,49 +2052,55 @@
     <!-- 3. BOTTOM NAVIGATION (MOBILE-FIRST)        -->
     <!-- ========================================== -->
     <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 nav-bottom-bar shadow-lg">
-      <div class="grid grid-cols-7 h-14">
+      <div class="grid grid-cols-8 h-14">
         <!-- Tab 0: Reserva de Emergência (Sempre 1ª) -->
-        <button type="button" onclick="switchTab('emergency')" id="nav-mobile-emergency" class="mobile-nav-btn flex flex-col items-center justify-center text-emerald-600 relative">
-          <i class="fa-solid fa-shield-halved text-sm"></i>
-          <span class="text-[9px] font-bold mt-0.5">Reserva</span>
-          <span id="badge-emergency-pending-mobile" class="hidden absolute top-1.5 right-2 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <button type="button" onclick="switchTab('emergency')" id="nav-mobile-emergency" class="mobile-nav-btn flex flex-col items-center justify-center text-emerald-600 relative px-0.5">
+          <i class="fa-solid fa-shield-halved text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-bold mt-0.5 truncate max-w-full">Reserva</span>
+          <span id="badge-emergency-pending-mobile" class="hidden absolute top-1.5 right-1 w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
         </button>
 
-        <!-- Tab 1: Dashboard -->
-        <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600">
-          <i class="fa-solid fa-chart-pie text-sm"></i>
-          <span class="text-[9px] font-semibold mt-0.5">Visão</span>
+        <!-- Tab 1: Visão Mensal -->
+        <button type="button" onclick="switchTab('dashboard')" id="nav-mobile-dashboard" class="mobile-nav-btn active flex flex-col items-center justify-center text-emerald-600 px-0.5">
+          <i class="fa-solid fa-house text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-semibold mt-0.5 truncate max-w-full">Visão</span>
+        </button>
+
+        <!-- Tab 1.5: Dashboard de Categorias -->
+        <button type="button" onclick="switchTab('analytics')" id="nav-mobile-analytics" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
+          <i class="fa-solid fa-chart-pie text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Dash</span>
         </button>
 
         <!-- Tab 2: Extrato -->
-        <button type="button" onclick="switchTab('transactions')" id="nav-mobile-transactions" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-list-check text-sm"></i>
-          <span class="text-[9px] font-medium mt-0.5">Extrato</span>
+        <button type="button" onclick="switchTab('transactions')" id="nav-mobile-transactions" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
+          <i class="fa-solid fa-list-check text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Extrato</span>
         </button>
 
         <!-- Tab: Contas / Pagamentos -->
-        <button type="button" onclick="switchTab('payments')" id="nav-mobile-payments" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative">
-          <i class="fa-solid fa-calendar-check text-sm"></i>
-          <span class="text-[9px] font-medium mt-0.5">Contas</span>
-          <span id="badge-pending-payments-mobile" class="hidden absolute top-1.5 right-2 w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <button type="button" onclick="switchTab('payments')" id="nav-mobile-payments" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 relative px-0.5">
+          <i class="fa-solid fa-calendar-check text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Contas</span>
+          <span id="badge-pending-payments-mobile" class="hidden absolute top-1.5 right-1 w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
         </button>
 
         <!-- Tab 3: Cartões -->
-        <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-credit-card text-sm"></i>
-          <span class="text-[9px] font-medium mt-0.5">Cartões</span>
+        <button type="button" onclick="switchTab('cards')" id="nav-mobile-cards" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
+          <i class="fa-solid fa-credit-card text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Cartões</span>
         </button>
 
         <!-- Tab 4: Terceiros -->
-        <button type="button" onclick="switchTab('thirdparty')" id="nav-mobile-thirdparty" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-handshake text-sm"></i>
-          <span class="text-[9px] font-medium mt-0.5">Terc.</span>
+        <button type="button" onclick="switchTab('thirdparty')" id="nav-mobile-thirdparty" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
+          <i class="fa-solid fa-handshake text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Terc.</span>
         </button>
 
         <!-- Tab 5: Ajustes -->
-        <button type="button" onclick="switchTab('settings')" id="nav-mobile-settings" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600">
-          <i class="fa-solid fa-gear text-sm"></i>
-          <span class="text-[9px] font-medium mt-0.5">Ajustes</span>
+        <button type="button" onclick="switchTab('settings')" id="nav-mobile-settings" class="mobile-nav-btn flex flex-col items-center justify-center text-slate-400 hover:text-slate-600 px-0.5">
+          <i class="fa-solid fa-gear text-xs sm:text-sm"></i>
+          <span class="text-[8.5px] font-medium mt-0.5 truncate max-w-full">Ajustes</span>
         </button>
       </div>
     </nav>
@@ -3113,11 +3380,105 @@
   </div>
 
 
+  <!-- ======================================================= -->
+  <!-- MODAL: GERENCIAR & RENOMEAR TODAS AS CATEGORIAS         -->
+  <!-- ======================================================= -->
+  <div id="modal-categories" class="fixed inset-0 z-50 hidden bg-slate-900/65 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-100 my-auto max-h-[92vh] flex flex-col overflow-hidden animate-fade-in">
+      
+      <!-- Modal Header -->
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-gradient-to-r from-indigo-50/80 via-white to-emerald-50/70">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-base shadow-sm shrink-0">
+            <i class="fa-solid fa-tags"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-display">Gerenciar &amp; Renomear Categorias</h3>
+            <p class="text-xs text-slate-500">Edite qualquer nome, ícone ou cor abaixo. Todos os lançamentos e contas fixas atualizam juntos!</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeCategoriesModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition shrink-0">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <!-- Nova Categoria (Barra Rápida) -->
+      <form onsubmit="handleAddCategory(event)" class="px-5 py-3.5 bg-slate-50/80 border-b border-slate-100 shrink-0 space-y-2">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">+ Adicionar Nova Categoria</label>
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input type="color" id="new-cat-color" value="#10b981" title="Cor da categoria" class="w-9 h-9 p-0.5 rounded-xl border border-slate-200 bg-white cursor-pointer shrink-0">
+          <input type="text" id="new-cat-icon" value="🏷️" maxlength="4" title="Emoji / Ícone" class="w-12 py-2 px-1 text-center text-sm bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 shrink-0">
+          <input type="text" id="new-cat-name" placeholder="Nome da nova categoria (ex: Farmácia, Educação...)" required class="flex-1 min-w-[160px] py-2 px-3 text-xs sm:text-sm font-medium bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500">
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-plus text-[11px]"></i>
+            <span>Criar</span>
+          </button>
+        </div>
+      </form>
+
+      <!-- Busca + Painel de Confirmação de Exclusão -->
+      <div class="px-5 pt-3 pb-2 shrink-0 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="relative flex-1 min-w-[180px]">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+              <i class="fa-solid fa-magnifying-glass text-[11px]"></i>
+            </span>
+            <input type="text" id="cat-editor-search" oninput="filterCategoriesEditorRows()" placeholder="Filtrar categorias na lista..." class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+          </div>
+          <span id="cat-editor-total-label" class="text-[11px] font-semibold text-slate-500">0 categorias</span>
+        </div>
+
+        <!-- Confirmação de exclusão com reatribuição -->
+        <div id="cat-delete-confirm-box" class="hidden p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2.5">
+          <div class="flex items-start gap-2">
+            <i class="fa-solid fa-triangle-exclamation text-rose-600 mt-0.5"></i>
+            <div class="text-xs text-rose-900">
+              <p class="font-bold">Excluir categoria "<span id="cat-delete-target-name"></span>"?</p>
+              <p id="cat-delete-usage-msg" class="text-[11px] text-rose-700 mt-0.5"></p>
+            </div>
+          </div>
+          <div id="cat-delete-reassign-group" class="hidden">
+            <label class="block text-[11px] font-semibold text-rose-900 mb-1">Mover lançamentos e contas existentes para:</label>
+            <select id="cat-delete-reassign-select" class="w-full py-1.5 px-2.5 text-xs bg-white border border-rose-200 rounded-xl outline-none focus:ring-2 focus:ring-rose-500"></select>
+          </div>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" onclick="cancelDeleteCategory()" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 transition">Cancelar</button>
+            <button type="button" onclick="confirmDeleteCategory()" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition">Confirmar Exclusão</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lista Scrollável de Todas as Categorias (Edição em Massa Direta) -->
+      <div id="categories-editor-list" class="flex-1 overflow-y-auto px-5 py-2 space-y-2">
+        <!-- Populated via JS -->
+      </div>
+
+      <!-- Footer Fixo com Botão Salvar Todas -->
+      <div class="p-4 sm:px-5 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <button type="button" onclick="resetDefaultCategories()" class="text-xs font-semibold text-slate-500 hover:text-rose-600 transition flex items-center gap-1.5 self-start sm:self-auto">
+          <i class="fa-solid fa-rotate-left text-[11px]"></i>
+          <span>Restaurar nomes padrão</span>
+        </button>
+        <div class="flex items-center gap-2 justify-end">
+          <button type="button" onclick="closeCategoriesModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-200/70 transition">
+            Cancelar
+          </button>
+          <button type="button" onclick="handleSaveAllCategories()" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center gap-2">
+            <i class="fa-solid fa-check-double"></i>
+            <span>Salvar Todas as Alterações</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+
   <!-- TOAST CONTAINER -->
   <div id="toast-container"></div>
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=21"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>
