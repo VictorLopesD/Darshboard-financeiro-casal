@@ -6816,14 +6816,98 @@ function renderSettingsCategoriesPreview() {
 }
 
 // ============================================================
-// 3.7 RESERVA DE EMERGÊNCIA (PAGUE-SE PRIMEIRO — R$ 100,00)
+// 3.7 RESERVAS & METAS (MÚLTIPLAS RESERVAS COM PRAZO)
 // ============================================================
+
+const PRIMARY_RESERVE_ID = 'res_emergencia';
+const RESERVE_ICON_OPTIONS = ['🛡️', '🎯', '✈️', '🏠', '🚗', '🐱', '💍', '💻', '🎓', '🏥', '💰', '🏖️'];
+const RESERVE_THEMES = {
+  emerald: {
+    label: 'Esmeralda',
+    dot: 'bg-emerald-500',
+    heroGradient: 'from-emerald-950 via-teal-900 to-emerald-900 border-emerald-400/20',
+    progressBar: 'from-emerald-300 via-teal-300 to-cyan-300',
+    cardSelected: 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/25',
+    cardBar: 'bg-emerald-500',
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    iconBg: 'bg-emerald-100 text-emerald-700'
+  },
+  indigo: {
+    label: 'Índigo',
+    dot: 'bg-indigo-500',
+    heroGradient: 'from-indigo-950 via-indigo-900 to-slate-900 border-indigo-400/20',
+    progressBar: 'from-indigo-300 via-violet-300 to-sky-300',
+    cardSelected: 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/25',
+    cardBar: 'bg-indigo-500',
+    badge: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    iconBg: 'bg-indigo-100 text-indigo-700'
+  },
+  sky: {
+    label: 'Azul Céu',
+    dot: 'bg-sky-500',
+    heroGradient: 'from-sky-950 via-blue-900 to-cyan-900 border-sky-400/20',
+    progressBar: 'from-sky-300 via-cyan-300 to-teal-200',
+    cardSelected: 'border-sky-500 bg-sky-50/70 ring-2 ring-sky-500/25',
+    cardBar: 'bg-sky-500',
+    badge: 'bg-sky-100 text-sky-800 border-sky-200',
+    iconBg: 'bg-sky-100 text-sky-700'
+  },
+  violet: {
+    label: 'Violeta',
+    dot: 'bg-violet-500',
+    heroGradient: 'from-violet-950 via-purple-900 to-fuchsia-950 border-violet-400/20',
+    progressBar: 'from-violet-300 via-fuchsia-300 to-pink-300',
+    cardSelected: 'border-violet-500 bg-violet-50/70 ring-2 ring-violet-500/25',
+    cardBar: 'bg-violet-500',
+    badge: 'bg-violet-100 text-violet-800 border-violet-200',
+    iconBg: 'bg-violet-100 text-violet-700'
+  },
+  amber: {
+    label: 'Âmbar',
+    dot: 'bg-amber-500',
+    heroGradient: 'from-amber-950 via-orange-900 to-amber-900 border-amber-400/20',
+    progressBar: 'from-amber-300 via-yellow-300 to-orange-300',
+    cardSelected: 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/25',
+    cardBar: 'bg-amber-500',
+    badge: 'bg-amber-100 text-amber-800 border-amber-200',
+    iconBg: 'bg-amber-100 text-amber-700'
+  },
+  rose: {
+    label: 'Rosa',
+    dot: 'bg-rose-500',
+    heroGradient: 'from-rose-950 via-pink-900 to-rose-900 border-rose-400/20',
+    progressBar: 'from-rose-300 via-pink-300 to-orange-200',
+    cardSelected: 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-500/25',
+    cardBar: 'bg-rose-500',
+    badge: 'bg-rose-100 text-rose-800 border-rose-200',
+    iconBg: 'bg-rose-100 text-rose-700'
+  },
+  teal: {
+    label: 'Turquesa',
+    dot: 'bg-teal-500',
+    heroGradient: 'from-teal-950 via-cyan-900 to-teal-900 border-teal-400/20',
+    progressBar: 'from-teal-300 via-emerald-300 to-cyan-200',
+    cardSelected: 'border-teal-500 bg-teal-50/70 ring-2 ring-teal-500/25',
+    cardBar: 'bg-teal-500',
+    badge: 'bg-teal-100 text-teal-800 border-teal-200',
+    iconBg: 'bg-teal-100 text-teal-700'
+  }
+};
+
+let selectedReserveId = PRIMARY_RESERVE_ID;
+let emergencyHistoryScope = 'selected'; // 'selected' | 'all'
+let reserveModalCalculatedMonthly = 0;
+let emergencyConfigCalculatedMonthly = 0;
 
 function isEmergencyCategory(cat) {
   if (!cat) return false;
   const clean = cat.trim().toLowerCase();
   const emgName = getEmergencyCategoryName().trim().toLowerCase();
   return clean === EMERGENCY_CATEGORY.toLowerCase() || clean === emgName || categoryHasRole(cat, 'emergency');
+}
+
+function getReserveTheme(colorKey) {
+  return RESERVE_THEMES[colorKey] || RESERVE_THEMES.emerald;
 }
 
 function getEmergencyFundConfig() {
@@ -6833,6 +6917,7 @@ function getEmergencyFundConfig() {
       goalAmount: 10000,
       initialBalance: 0,
       yieldLabel: 'Caixinha / CDB 100% CDI',
+      targetDate: '',
       recurringDismissed: false
     };
   }
@@ -6842,6 +6927,7 @@ function getEmergencyFundConfig() {
       goalAmount: 10000,
       initialBalance: 0,
       yieldLabel: 'Caixinha / CDB 100% CDI',
+      targetDate: '',
       recurringDismissed: false
     };
   }
@@ -6858,12 +6944,162 @@ function getEmergencyFundConfig() {
   if (!cfg.yieldLabel) {
     cfg.yieldLabel = 'Caixinha / CDB 100% CDI';
   }
+  if (typeof cfg.targetDate !== 'string') {
+    cfg.targetDate = '';
+  }
   return cfg;
 }
 
+function normalizeReserveRecord(raw, isPrimaryFallback = false) {
+  const isPrimary = !!(raw?.isPrimary || raw?.id === PRIMARY_RESERVE_ID || isPrimaryFallback);
+  const monthlySuggested = parseFloat(raw?.monthlySuggested);
+  const goalAmount = parseFloat(raw?.goalAmount);
+  const initialBalance = parseFloat(raw?.initialBalance);
+  const color = raw?.color && RESERVE_THEMES[raw.color] ? raw.color : (isPrimary ? 'emerald' : 'indigo');
+  return {
+    id: raw?.id || (isPrimary ? PRIMARY_RESERVE_ID : `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+    name: (raw?.name || (isPrimary ? 'Reserva de Emergência' : 'Nova Reserva')).trim(),
+    icon: (raw?.icon || (isPrimary ? '🛡️' : '🎯')).trim(),
+    color,
+    goalAmount: !isNaN(goalAmount) && goalAmount > 0 ? Math.round(goalAmount * 100) / 100 : (isPrimary ? 10000 : 1000),
+    targetDate: typeof raw?.targetDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.targetDate) ? raw.targetDate : '',
+    monthlySuggested: !isNaN(monthlySuggested) && monthlySuggested > 0 ? Math.round(monthlySuggested * 100) / 100 : EMERGENCY_DEFAULT_SUGGESTED,
+    initialBalance: !isNaN(initialBalance) && initialBalance >= 0 ? Math.round(initialBalance * 100) / 100 : 0,
+    yieldLabel: (raw?.yieldLabel || 'Caixinha / CDB 100% CDI').trim(),
+    isPrimary,
+    createdAt: raw?.createdAt || new Date().toISOString()
+  };
+}
+
+function getReservesList() {
+  if (!dbState) {
+    const cfg = getEmergencyFundConfig();
+    return [normalizeReserveRecord({ ...cfg, id: PRIMARY_RESERVE_ID, name: 'Reserva de Emergência', icon: '🛡️', color: 'emerald', isPrimary: true }, true)];
+  }
+  if (!Array.isArray(dbState.reserves) || dbState.reserves.length === 0) {
+    ensureEmergencyFundSetup();
+  }
+  return dbState.reserves || [];
+}
+
+function getReserveById(reserveId) {
+  const list = getReservesList();
+  return list.find((r) => r.id === reserveId) || list.find((r) => r.isPrimary) || list[0];
+}
+
+function syncLegacyEmergencyFundFromPrimary() {
+  if (!dbState || !Array.isArray(dbState.reserves)) return;
+  const primary = dbState.reserves.find((r) => r.id === PRIMARY_RESERVE_ID || r.isPrimary) || dbState.reserves[0];
+  if (!primary) return;
+  const cfg = getEmergencyFundConfig();
+  cfg.monthlySuggested = primary.monthlySuggested;
+  cfg.goalAmount = primary.goalAmount;
+  cfg.initialBalance = primary.initialBalance;
+  cfg.yieldLabel = primary.yieldLabel;
+  cfg.targetDate = primary.targetDate || '';
+  dbState.emergencyFund = cfg;
+}
+
+function getTransactionReserveId(tx) {
+  const list = getReservesList();
+  if (tx?.reserveId && list.some((r) => r.id === tx.reserveId)) {
+    return tx.reserveId;
+  }
+  const primary = list.find((r) => r.id === PRIMARY_RESERVE_ID || r.isPrimary) || list[0];
+  return primary ? primary.id : PRIMARY_RESERVE_ID;
+}
+
 /**
- * Garante que a configuração da Reserva de Emergência e sua conta fixa prioritária
- * (valor sugerido R$ 100,00) estejam inicializadas mesmo em bancos antigos.
+ * Calcula prazo, dias/meses restantes e aporte mensal necessário para atingir a meta na data alvo.
+ */
+function calculateReserveDeadlineStats(goalAmount, totalSaved, targetDateStr, monthlySuggested = 0) {
+  const goal = Math.max(1, parseFloat(goalAmount) || 0);
+  const saved = Math.max(0, parseFloat(totalSaved) || 0);
+  const remainingAmount = Math.max(0, Math.round((goal - saved) * 100) / 100);
+  const goalReached = remainingAmount <= 0;
+  const suggested = Math.max(0, parseFloat(monthlySuggested) || 0);
+  const monthsAtCurrentPace = !goalReached && suggested > 0 ? Math.ceil(remainingAmount / suggested) : 0;
+
+  if (!targetDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) {
+    return {
+      hasTargetDate: false,
+      targetDate: '',
+      targetDateBr: '',
+      remainingAmount,
+      goalReached,
+      diffDays: null,
+      monthsRemaining: null,
+      isOverdue: false,
+      isToday: false,
+      requiredMonthly: 0,
+      projectedAtTarget: saved,
+      onTrack: goalReached,
+      timeLeftLabel: goalReached ? 'Meta atingida!' : 'Sem data definida',
+      monthsAtCurrentPace
+    };
+  }
+
+  const [y, m, d] = targetDateStr.split('-').map((n) => parseInt(n, 10));
+  const targetDate = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((targetDate.getTime() - today.getTime()) / 86400000);
+  const isOverdue = !goalReached && diffDays < 0;
+  const isToday = diffDays === 0;
+  const monthsRemaining = diffDays <= 0 ? 0 : Math.max(1, Math.round(diffDays / 30.4375));
+  const monthsForCalc = diffDays <= 0 ? 1 : monthsRemaining;
+  const requiredMonthly = goalReached
+    ? 0
+    : Math.ceil((remainingAmount / monthsForCalc) * 100) / 100;
+  const projectedAtTarget = Math.round((saved + suggested * monthsRemaining) * 100) / 100;
+  const onTrack = goalReached || (!isOverdue && projectedAtTarget >= goal - 0.01);
+
+  let timeLeftLabel = '';
+  if (goalReached) {
+    timeLeftLabel = 'Meta atingida!';
+  } else if (isOverdue) {
+    const overdueDays = Math.abs(diffDays);
+    timeLeftLabel = overdueDays === 1 ? 'Prazo venceu ontem' : `Prazo vencido há ${overdueDays} dias`;
+  } else if (isToday) {
+    timeLeftLabel = 'Prazo é hoje';
+  } else if (diffDays < 30) {
+    timeLeftLabel = diffDays === 1 ? 'Falta 1 dia' : `Faltam ${diffDays} dias`;
+  } else if (monthsRemaining === 1) {
+    timeLeftLabel = 'Falta ~1 mês';
+  } else if (monthsRemaining < 12) {
+    timeLeftLabel = `Faltam ${monthsRemaining} meses`;
+  } else {
+    const yrs = Math.floor(monthsRemaining / 12);
+    const remM = monthsRemaining % 12;
+    const yrsTxt = yrs === 1 ? '1 ano' : `${yrs} anos`;
+    if (remM > 0) {
+      timeLeftLabel = `Faltam ${yrsTxt} e ${remM} ${remM === 1 ? 'mês' : 'meses'}`;
+    } else {
+      timeLeftLabel = yrs === 1 ? 'Falta 1 ano' : `Faltam ${yrsTxt}`;
+    }
+  }
+
+  return {
+    hasTargetDate: true,
+    targetDate: targetDateStr,
+    targetDateBr: formatDateBr(targetDateStr),
+    remainingAmount,
+    goalReached,
+    diffDays,
+    monthsRemaining,
+    isOverdue,
+    isToday,
+    requiredMonthly,
+    projectedAtTarget,
+    onTrack,
+    timeLeftLabel,
+    monthsAtCurrentPace
+  };
+}
+
+/**
+ * Garante que a configuração das Reservas (incluindo a Reserva de Emergência principal)
+ * e sua conta fixa prioritária estejam inicializadas mesmo em bancos antigos.
  */
 function ensureEmergencyFundSetup() {
   if (!dbState) return false;
@@ -6873,6 +7109,46 @@ function ensureEmergencyFundSetup() {
     changed = true;
   }
   const cfg = getEmergencyFundConfig();
+
+  if (!Array.isArray(dbState.reserves) || dbState.reserves.length === 0) {
+    dbState.reserves = [
+      normalizeReserveRecord({
+        id: PRIMARY_RESERVE_ID,
+        name: 'Reserva de Emergência',
+        icon: '🛡️',
+        color: 'emerald',
+        goalAmount: cfg.goalAmount,
+        targetDate: cfg.targetDate || '',
+        monthlySuggested: cfg.monthlySuggested,
+        initialBalance: cfg.initialBalance,
+        yieldLabel: cfg.yieldLabel,
+        isPrimary: true
+      }, true)
+    ];
+    changed = true;
+  } else {
+    let hasPrimary = false;
+    dbState.reserves = dbState.reserves.map((item, idx) => {
+      const normalized = normalizeReserveRecord(item, idx === 0 && item?.id === PRIMARY_RESERVE_ID);
+      if (normalized.id === PRIMARY_RESERVE_ID || normalized.isPrimary) {
+        normalized.isPrimary = true;
+        hasPrimary = true;
+      }
+      return normalized;
+    });
+    if (!hasPrimary) {
+      dbState.reserves[0].isPrimary = true;
+      changed = true;
+    }
+  }
+
+  syncLegacyEmergencyFundFromPrimary();
+
+  if (!dbState.reserves.some((r) => r.id === selectedReserveId)) {
+    const primary = dbState.reserves.find((r) => r.isPrimary) || dbState.reserves[0];
+    selectedReserveId = primary ? primary.id : PRIMARY_RESERVE_ID;
+  }
+
   if (!Array.isArray(dbState.recurringBills)) {
     dbState.recurringBills = JSON.parse(JSON.stringify(DEFAULT_RECURRING_BILLS));
     changed = true;
@@ -6898,12 +7174,12 @@ function ensureEmergencyFundSetup() {
 }
 
 /**
- * Calcula todos os indicadores da Reserva de Emergência a partir das transações
- * da categoria "Reserva de Emergência" + saldo inicial configurado.
+ * Calcula todos os indicadores de UMA reserva específica a partir das transações vinculadas.
  */
-function getEmergencyFundSummary(targetMonthId = currentMonth) {
-  const cfg = getEmergencyFundConfig();
-  const txs = (dbState?.transactions || []).filter((tx) => isEmergencyCategory(tx.categoria));
+function getReserveSummary(reserveId = selectedReserveId, targetMonthId = currentMonth) {
+  const reserve = getReserveById(reserveId);
+  const allReserveTxs = (dbState?.transactions || []).filter((tx) => isEmergencyCategory(tx.categoria));
+  const txs = allReserveTxs.filter((tx) => getTransactionReserveId(tx) === reserve.id);
 
   const sortedTxs = [...txs].sort((a, b) => {
     const dA = getTransactionDueDate(a);
@@ -6949,9 +7225,9 @@ function getEmergencyFundSummary(targetMonthId = currentMonth) {
   monthSavedPending = Math.round(monthSavedPending * 100) / 100;
   monthWithdrawn = Math.round(monthWithdrawn * 100) / 100;
 
-  const initialBalance = parseFloat(cfg.initialBalance) || 0;
+  const initialBalance = parseFloat(reserve.initialBalance) || 0;
   const totalSaved = Math.max(0, Math.round((initialBalance + confirmedDeposits - confirmedWithdrawals) * 100) / 100);
-  const goalAmount = Math.max(1, parseFloat(cfg.goalAmount) || 10000);
+  const goalAmount = Math.max(1, parseFloat(reserve.goalAmount) || 10000);
   const progressPercent = Math.min(100, Math.round((totalSaved / goalAmount) * 1000) / 10);
 
   const essentialMonthly = (dbState?.recurringBills || [])
@@ -6959,11 +7235,13 @@ function getEmergencyFundSummary(targetMonthId = currentMonth) {
     .reduce((acc, b) => acc + (parseFloat(b.valor) || 0), 0);
   const monthsCovered = essentialMonthly > 0 ? Math.round((totalSaved / essentialMonthly) * 10) / 10 : 0;
 
-  const suggested = parseFloat(cfg.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED;
+  const suggested = parseFloat(reserve.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED;
   const projection12m = Math.round((totalSaved + suggested * 12) * 100) / 100;
+  const deadline = calculateReserveDeadlineStats(goalAmount, totalSaved, reserve.targetDate, suggested);
 
   return {
-    cfg,
+    reserve,
+    cfg: reserve,
     allTxs: sortedTxs,
     initialBalance,
     confirmedDeposits,
@@ -6981,45 +7259,278 @@ function getEmergencyFundSummary(targetMonthId = currentMonth) {
     monthSavedConfirmed,
     monthSavedPending,
     monthWithdrawn,
-    monthHasConfirmedDeposit: monthSavedConfirmed > 0
+    monthHasConfirmedDeposit: monthSavedConfirmed > 0,
+    deadline
   };
 }
 
 /**
- * Renderiza a aba dedicada da Reserva de Emergência e sincroniza os indicadores de pendência
+ * Calcula o panorama consolidado de todas as reservas cadastradas.
+ */
+function getAllReservesOverview(targetMonthId = currentMonth) {
+  const list = getReservesList();
+  const summaries = list.map((r) => getReserveSummary(r.id, targetMonthId));
+
+  const totalSavedAll = Math.round(summaries.reduce((acc, s) => acc + s.totalSaved, 0) * 100) / 100;
+  const totalGoalAll = Math.round(summaries.reduce((acc, s) => acc + s.goalAmount, 0) * 100) / 100;
+  const totalMonthConfirmedAll = Math.round(summaries.reduce((acc, s) => acc + s.monthSavedConfirmed, 0) * 100) / 100;
+  const totalMonthPendingAll = Math.round(summaries.reduce((acc, s) => acc + s.monthSavedPending, 0) * 100) / 100;
+  const totalSuggestedAll = Math.round(summaries.reduce((acc, s) => acc + s.suggested, 0) * 100) / 100;
+  const overallProgressPercent = totalGoalAll > 0 ? Math.min(100, Math.round((totalSavedAll / totalGoalAll) * 1000) / 10) : 0;
+
+  const allTxs = (dbState?.transactions || [])
+    .filter((tx) => isEmergencyCategory(tx.categoria))
+    .sort((a, b) => getTransactionDueDate(b).localeCompare(getTransactionDueDate(a)));
+
+  const primarySummary = summaries.find((s) => s.reserve.isPrimary) || summaries[0];
+
+  return {
+    reserves: summaries,
+    primarySummary,
+    count: summaries.length,
+    totalSavedAll,
+    totalGoalAll,
+    totalMonthConfirmedAll,
+    totalMonthPendingAll,
+    totalSuggestedAll,
+    overallProgressPercent,
+    allTxs
+  };
+}
+
+/**
+ * Mantém compatibilidade com chamadas existentes (Dashboard, IA, etc.), retornando
+ * os dados da reserva principal enriquecidos com o panorama consolidado de todas as reservas.
+ */
+function getEmergencyFundSummary(targetMonthId = currentMonth) {
+  const overview = getAllReservesOverview(targetMonthId);
+  return {
+    ...overview.primarySummary,
+    overview
+  };
+}
+
+function getDefaultReserveDescription(reserve, action = 'deposito') {
+  const isPrimary = reserve && (reserve.isPrimary || reserve.id === PRIMARY_RESERVE_ID);
+  const name = reserve?.name || 'Reserva de Emergência';
+  if (action === 'resgate') {
+    return isPrimary ? `Resgate ${name}` : `Resgate: ${name}`;
+  }
+  return isPrimary ? name : `Reserva: ${name}`;
+}
+
+window.selectReserve = function(reserveId) {
+  const list = getReservesList();
+  if (!list.some((r) => r.id === reserveId)) return;
+  selectedReserveId = reserveId;
+
+  const reserve = getReserveById(reserveId);
+  const action = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+  const valorEl = document.getElementById('emergency-valor');
+  const descEl = document.getElementById('emergency-desc');
+  if (valorEl) valorEl.value = formatInputDecimalBR(reserve.monthlySuggested);
+  if (descEl) descEl.value = getDefaultReserveDescription(reserve, action);
+
+  renderEmergencyTab();
+};
+
+window.openReserveInTab = function(reserveId) {
+  if (reserveId) selectedReserveId = reserveId;
+  switchTab('emergency');
+  const reserve = getReserveById(selectedReserveId);
+  const valorEl = document.getElementById('emergency-valor');
+  const descEl = document.getElementById('emergency-desc');
+  if (valorEl && reserve) valorEl.value = formatInputDecimalBR(reserve.monthlySuggested);
+  if (descEl && reserve) descEl.value = getDefaultReserveDescription(reserve, 'deposito');
+  renderEmergencyTab();
+};
+
+window.setEmergencyHistoryScope = function(scope) {
+  emergencyHistoryScope = scope === 'all' ? 'all' : 'selected';
+  renderEmergencyTab();
+};
+
+/**
+ * Renderiza a aba dedicada de Reservas & Metas (com suporte a múltiplas reservas e prazos)
  */
 function renderEmergencyTab() {
   if (!dbState) return;
-  const summary = getEmergencyFundSummary(currentMonth);
+  const overview = getAllReservesOverview(currentMonth);
+  const summary = getReserveSummary(selectedReserveId, currentMonth);
+  const reserve = summary.reserve;
+  const theme = getReserveTheme(reserve.color);
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   const monthShort = monthObj ? monthObj.short : currentMonth;
 
-  // Badges de pendência na navegação (indica se o aporte do mês atual ainda não foi guardado)
+  // Badges de pendência na navegação (indica se ainda não houve aporte confirmado no mês em nenhuma reserva)
+  const anyDepositThisMonth = overview.totalMonthConfirmedAll > 0;
   const badgeD = document.getElementById('badge-emergency-pending-desktop');
   const badgeM = document.getElementById('badge-emergency-pending-mobile');
   if (badgeD) {
-    if (!summary.monthHasConfirmedDeposit) badgeD.classList.remove('hidden');
+    if (!anyDepositThisMonth) badgeD.classList.remove('hidden');
     else badgeD.classList.add('hidden');
   }
   if (badgeM) {
-    if (!summary.monthHasConfirmedDeposit) badgeM.classList.remove('hidden');
+    if (!anyDepositThisMonth) badgeM.classList.remove('hidden');
     else badgeM.classList.add('hidden');
   }
 
-  // Hero Card
+  // 1. Cabeçalho Consolidado & Grid de Cards de Reservas
+  const countBadgeEl = document.getElementById('reserves-count-badge');
+  const consolidatedEl = document.getElementById('reserves-consolidated-summary');
+  const gridEl = document.getElementById('reserves-cards-grid');
+
+  if (countBadgeEl) {
+    countBadgeEl.textContent = overview.count === 1 ? '1 reserva ativa' : `${overview.count} reservas ativas`;
+  }
+  if (consolidatedEl) {
+    consolidatedEl.innerHTML = `Total acumulado em todas as reservas: <strong class="text-slate-900">${formatBRL(overview.totalSavedAll)}</strong> de <strong class="text-slate-700">${formatBRL(overview.totalGoalAll)}</strong> (${overview.overallProgressPercent.toFixed(1)}%)`;
+  }
+
+  if (gridEl) {
+    gridEl.innerHTML = overview.reserves.map((item) => {
+      const r = item.reserve;
+      const t = getReserveTheme(r.color);
+      const isSelected = r.id === reserve.id;
+      const dl = item.deadline;
+
+      let deadlineTag = '';
+      if (dl.goalReached) {
+        deadlineTag = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">🎉 Meta atingida</span>`;
+      } else if (dl.hasTargetDate) {
+        const tagCls = dl.isOverdue
+          ? 'bg-rose-100 text-rose-700 border-rose-200'
+          : (dl.onTrack ? 'bg-teal-50 text-teal-800 border-teal-200' : 'bg-amber-50 text-amber-800 border-amber-200');
+        deadlineTag = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tagCls}">📅 ${dl.targetDateBr}</span>`;
+      } else if (r.isPrimary) {
+        deadlineTag = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${t.badge} border">Principal</span>`;
+      }
+
+      const paceLine = dl.goalReached
+        ? `<span class="text-emerald-700 font-semibold">Objetivo concluído!</span>`
+        : dl.hasTargetDate
+          ? `<span class="${dl.isOverdue ? 'text-rose-600' : 'text-slate-600'} font-medium">${dl.timeLeftLabel} • <strong class="text-slate-800">${formatBRL(dl.requiredMonthly)}/mês</strong></span>`
+          : `<span class="text-slate-500">Sugerido: <strong class="text-slate-700">${formatBRL(item.suggested)}/mês</strong></span>`;
+
+      return `
+        <div onclick="selectReserve('${r.id}')" class="cursor-pointer rounded-2xl p-3.5 border-2 transition-all active:scale-[0.99] flex flex-col justify-between gap-2.5 ${isSelected ? t.cardSelected + ' shadow-sm' : 'border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-slate-300'}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl ${t.iconBg} flex items-center justify-center text-base shrink-0">
+                ${escapeHTML(r.icon)}
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">${escapeHTML(r.name)}</p>
+                <div class="flex items-center gap-1.5 flex-wrap mt-0.5">${deadlineTag}</div>
+              </div>
+            </div>
+            <button type="button" onclick="event.stopPropagation(); openReserveModal('${r.id}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/80 flex items-center justify-center shrink-0 transition" title="Editar reserva">
+              <i class="fa-solid fa-pen text-[11px]"></i>
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-base font-extrabold font-display text-slate-900">${formatBRL(item.totalSaved)}</span>
+              <span class="text-[11px] font-semibold text-slate-500">de ${formatBRL(item.goalAmount)} (${item.progressPercent.toFixed(0)}%)</span>
+            </div>
+            <div class="w-full h-2 bg-slate-200/80 rounded-full overflow-hidden">
+              <div class="h-full ${t.cardBar} rounded-full transition-all duration-500" style="width: ${item.progressPercent}%;"></div>
+            </div>
+            <div class="text-[11px] flex items-center justify-between gap-1 pt-0.5">
+              ${paceLine}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('') + `
+      <button type="button" onclick="openReserveModal()" class="rounded-2xl p-4 border-2 border-dashed border-slate-300 hover:border-emerald-400 bg-slate-50/40 hover:bg-emerald-50/40 transition-all flex flex-col items-center justify-center gap-1.5 text-slate-500 hover:text-emerald-700 min-h-[124px] group">
+        <div class="w-9 h-9 rounded-xl bg-white border border-slate-200 group-hover:border-emerald-300 group-hover:bg-emerald-100 flex items-center justify-center text-sm shadow-2xs transition">
+          <i class="fa-solid fa-plus"></i>
+        </div>
+        <span class="text-xs font-bold">Criar Nova Reserva</span>
+        <span class="text-[10px] text-slate-400 group-hover:text-emerald-600">Com nome, meta e data alvo</span>
+      </button>
+    `;
+  }
+
+  // 2. Hero Card da Reserva Selecionada
+  const heroCardEl = document.getElementById('emergency-hero-card');
+  const heroIconEl = document.getElementById('emergency-hero-icon');
+  const heroBadgeTextEl = document.getElementById('emergency-hero-badge-text');
+  const heroTitleEl = document.getElementById('emergency-hero-title');
   const totalEl = document.getElementById('emergency-total-saved');
   const goalLabelEl = document.getElementById('emergency-goal-label');
   const monthsCoveredEl = document.getElementById('emergency-months-covered');
   const progressBarEl = document.getElementById('emergency-progress-bar');
   const statusPillEl = document.getElementById('emergency-month-status-pill');
+  const targetDatePillEl = document.getElementById('emergency-target-date-pill');
+  const paceNoteEl = document.getElementById('emergency-pace-note');
   const quickSaveLabelEl = document.getElementById('btn-emergency-quick-save-label');
   const yieldDisplayEl = document.getElementById('emergency-yield-display');
 
+  if (heroCardEl) {
+    heroCardEl.className = `bg-gradient-to-br ${theme.heroGradient} rounded-3xl p-5 sm:p-7 text-white shadow-xl relative overflow-hidden border transition-all duration-300`;
+  }
+  if (heroIconEl) heroIconEl.textContent = reserve.icon || '🛡️';
+  if (heroBadgeTextEl) {
+    heroBadgeTextEl.textContent = reserve.isPrimary ? '1º • Pague-se Primeiro' : 'Meta Personalizada';
+  }
+  if (heroTitleEl) heroTitleEl.textContent = `Total Guardado • ${reserve.name}`;
   if (totalEl) totalEl.textContent = formatBRL(summary.totalSaved);
   if (goalLabelEl) goalLabelEl.textContent = `Meta: ${formatBRL(summary.goalAmount)} (${summary.progressPercent.toFixed(1)}%)`;
-  if (monthsCoveredEl) monthsCoveredEl.textContent = `Cobre ${summary.monthsCovered.toFixed(1)} meses de contas`;
-  if (progressBarEl) progressBarEl.style.width = `${summary.progressPercent}%`;
-  if (yieldDisplayEl) yieldDisplayEl.textContent = summary.cfg.yieldLabel;
+
+  if (monthsCoveredEl) {
+    if (summary.deadline.goalReached) {
+      monthsCoveredEl.textContent = '🎉 Meta 100% alcançada!';
+    } else if (summary.deadline.hasTargetDate) {
+      monthsCoveredEl.textContent = `Faltam ${formatBRL(summary.deadline.remainingAmount)} • ${summary.deadline.timeLeftLabel}`;
+    } else if (reserve.isPrimary) {
+      monthsCoveredEl.textContent = `Cobre ${summary.monthsCovered.toFixed(1)} meses de contas`;
+    } else {
+      monthsCoveredEl.textContent = `Faltam ${formatBRL(summary.deadline.remainingAmount)} para a meta`;
+    }
+  }
+
+  if (progressBarEl) {
+    progressBarEl.className = `h-full bg-gradient-to-r ${theme.progressBar} rounded-full transition-all duration-500`;
+    progressBarEl.style.width = `${summary.progressPercent}%`;
+  }
+  if (yieldDisplayEl) yieldDisplayEl.textContent = reserve.yieldLabel;
+
+  if (targetDatePillEl) {
+    if (summary.deadline.hasTargetDate) {
+      targetDatePillEl.classList.remove('hidden');
+      if (summary.deadline.goalReached) {
+        targetDatePillEl.textContent = `🎉 Alvo ${summary.deadline.targetDateBr} concluído!`;
+        targetDatePillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-400/25 text-emerald-100 border border-emerald-300/40';
+      } else if (summary.deadline.isOverdue) {
+        targetDatePillEl.textContent = `⚠️ Data alvo: ${summary.deadline.targetDateBr} (${summary.deadline.timeLeftLabel})`;
+        targetDatePillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-400/25 text-rose-100 border border-rose-300/40';
+      } else {
+        targetDatePillEl.textContent = `🎯 Meta até ${summary.deadline.targetDateBr} • ${summary.deadline.timeLeftLabel}`;
+        targetDatePillEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/15 text-white border border-white/25';
+      }
+    } else {
+      targetDatePillEl.classList.add('hidden');
+    }
+  }
+
+  if (paceNoteEl) {
+    if (summary.deadline.hasTargetDate && !summary.deadline.goalReached) {
+      paceNoteEl.classList.remove('hidden');
+      if (summary.deadline.isOverdue) {
+        paceNoteEl.innerHTML = `Ainda faltam <strong>${formatBRL(summary.deadline.remainingAmount)}</strong>. Ajuste a data alvo ou registre um aporte.`;
+      } else if (summary.deadline.onTrack) {
+        paceNoteEl.innerHTML = `✅ No ritmo sugerido (${formatBRL(summary.suggested)}/mês) você atinge a meta dentro do prazo! Necessário mínimo: <strong>${formatBRL(summary.deadline.requiredMonthly)}/mês</strong>.`;
+      } else {
+        paceNoteEl.innerHTML = `⚡ Para chegar em <strong>${formatBRL(summary.goalAmount)}</strong> até <strong>${summary.deadline.targetDateBr}</strong>, guarde cerca de <strong>${formatBRL(summary.deadline.requiredMonthly)}/mês</strong>.`;
+      }
+    } else {
+      paceNoteEl.classList.add('hidden');
+    }
+  }
+
   if (quickSaveLabelEl) {
     quickSaveLabelEl.textContent = summary.monthHasConfirmedDeposit
       ? `+ Guardar mais ${formatBRL(summary.suggested)}`
@@ -7038,11 +7549,15 @@ function renderEmergencyTab() {
     }
   }
 
-  // 4 Mini KPIs
+  // 3. 4 Mini KPIs da Reserva Selecionada
   const kpiMonth = document.getElementById('emergency-kpi-month');
   const kpiMonthSub = document.getElementById('emergency-kpi-month-sub');
+  const kpiSuggTitle = document.getElementById('emergency-kpi-suggested-title');
   const kpiSugg = document.getElementById('emergency-kpi-suggested');
+  const kpiSuggSub = document.getElementById('emergency-kpi-suggested-sub');
+  const kpiProjTitle = document.getElementById('emergency-kpi-proj-title');
   const kpiProj12 = document.getElementById('emergency-kpi-proj12');
+  const kpiProjSub = document.getElementById('emergency-kpi-proj-sub');
   const kpiCounts = document.getElementById('emergency-kpi-counts');
   const kpiInitSub = document.getElementById('emergency-kpi-initial-sub');
 
@@ -7052,12 +7567,81 @@ function renderEmergencyTab() {
       ? `${monthShort} • +${formatBRL(summary.monthSavedPending)} pendente`
       : `Confirmado em ${monthShort}`;
   }
-  if (kpiSugg) kpiSugg.textContent = formatBRL(summary.suggested);
-  if (kpiProj12) kpiProj12.textContent = formatBRL(summary.projection12m);
-  if (kpiCounts) kpiCounts.textContent = `${summary.depositCount} / ${summary.withdrawalCount}`;
-  if (kpiInitSub) kpiInitSub.textContent = `Saldo inicial: ${formatBRL(summary.initialBalance)}`;
 
-  // Formulário defaults (mês, data e valor sugerido)
+  if (summary.deadline.hasTargetDate && !summary.deadline.goalReached) {
+    if (kpiSuggTitle) kpiSuggTitle.textContent = 'Necessário p/ Prazo';
+    if (kpiSugg) kpiSugg.textContent = `${formatBRL(summary.deadline.requiredMonthly)}/mês`;
+    if (kpiSuggSub) kpiSuggSub.textContent = `Sugerido atual: ${formatBRL(summary.suggested)}/mês`;
+  } else {
+    if (kpiSuggTitle) kpiSuggTitle.textContent = 'Valor Sugerido / Mês';
+    if (kpiSugg) kpiSugg.textContent = formatBRL(summary.suggested);
+    if (kpiSuggSub) kpiSuggSub.textContent = reserve.isPrimary ? 'Prioridade #1 todo mês' : 'Aporte mensal planejado';
+  }
+
+  if (summary.deadline.hasTargetDate) {
+    if (kpiProjTitle) kpiProjTitle.textContent = 'Data Alvo da Meta';
+    if (kpiProj12) kpiProj12.textContent = summary.deadline.targetDateBr;
+    if (kpiProjSub) kpiProjSub.textContent = summary.deadline.timeLeftLabel;
+  } else {
+    if (kpiProjTitle) kpiProjTitle.textContent = 'Projeção em 12 Meses';
+    if (kpiProj12) kpiProj12.textContent = formatBRL(summary.projection12m);
+    if (kpiProjSub) {
+      kpiProjSub.textContent = summary.deadline.goalReached
+        ? 'Meta já concluída!'
+        : (summary.deadline.monthsAtCurrentPace > 0 ? `Bate a meta em ~${summary.deadline.monthsAtCurrentPace} meses` : 'Mantendo o valor sugerido');
+    }
+  }
+
+  if (kpiCounts) {
+    kpiCounts.textContent = summary.deadline.goalReached ? 'R$ 0,00 🎉' : formatBRL(summary.deadline.remainingAmount);
+  }
+  if (kpiInitSub) {
+    kpiInitSub.textContent = `${summary.depositCount} aporte(s) / ${summary.withdrawalCount} resgate(s) • Inicial: ${formatBRL(summary.initialBalance)}`;
+  }
+
+  // 4. Formulário de Movimentação (seletor de reserva + defaults)
+  const formTitleEl = document.getElementById('emergency-form-title');
+  if (formTitleEl) formTitleEl.textContent = `Movimentar • ${reserve.name}`;
+
+  const reserveSelectEl = document.getElementById('emergency-reserve-select');
+  if (reserveSelectEl) {
+    reserveSelectEl.innerHTML = overview.reserves.map((item) => {
+      const r = item.reserve;
+      const dateInfo = item.deadline.hasTargetDate ? ` • Meta até ${item.deadline.targetDateBr}` : '';
+      return `<option value="${r.id}">${escapeHTML(r.icon)} ${escapeHTML(r.name)} (${formatBRL(item.totalSaved)} / ${formatBRL(item.goalAmount)}${dateInfo})</option>`;
+    }).join('');
+    reserveSelectEl.value = reserve.id;
+  }
+
+  const valorLabelEl = document.getElementById('emergency-valor-label');
+  if (valorLabelEl) {
+    const extraNeeded = summary.deadline.hasTargetDate && !summary.deadline.goalReached && Math.abs(summary.deadline.requiredMonthly - summary.suggested) > 1
+      ? ` • p/ prazo: ${formatBRL(summary.deadline.requiredMonthly)}`
+      : '';
+    valorLabelEl.textContent = `Valor (R$) — sugerido ${formatBRL(summary.suggested)}${extraNeeded}`;
+  }
+
+  const quickAmtsEl = document.getElementById('emergency-quick-amounts');
+  if (quickAmtsEl) {
+    const quickVals = Array.from(new Set([
+      50,
+      summary.suggested,
+      summary.deadline.hasTargetDate && !summary.deadline.goalReached && summary.deadline.requiredMonthly > 0 ? summary.deadline.requiredMonthly : null,
+      200,
+      500
+    ].filter((v) => v && v > 0))).sort((a, b) => a - b).slice(0, 5);
+
+    quickAmtsEl.innerHTML = quickVals.map((v) => {
+      const isSugg = Math.abs(v - summary.suggested) < 0.01;
+      const isReq = summary.deadline.hasTargetDate && !summary.deadline.goalReached && Math.abs(v - summary.deadline.requiredMonthly) < 0.01;
+      const label = isReq && !isSugg ? `${formatBRL(v)} 🎯` : (isSugg ? `${formatBRL(v)} ⭐` : formatBRL(v));
+      const cls = (isSugg || isReq)
+        ? 'px-2 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200 transition'
+        : 'px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 transition';
+      return `<button type="button" onclick="setEmergencyQuickAmount(${v})" class="${cls}">${label}</button>`;
+    }).join('');
+  }
+
   const mesSelect = document.getElementById('emergency-mes');
   if (mesSelect) {
     if (mesSelect.options && mesSelect.options.length !== MONTHS_LIST.length) {
@@ -7077,37 +7661,88 @@ function renderEmergencyTab() {
   if (valorInput && (!valorInput.value || valorInput.value.trim() === '')) {
     valorInput.value = formatInputDecimalBR(summary.suggested);
   }
+  const descInput = document.getElementById('emergency-desc');
+  if (descInput && (!descInput.value || descInput.value.trim() === '')) {
+    const action = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+    descInput.value = getDefaultReserveDescription(reserve, action);
+  }
 
-  // Inputs de configuração
+  // 5. Card de Configurações da Reserva Selecionada
+  const cfgTitleEl = document.getElementById('emergency-cfg-title');
+  const cfgSubEl = document.getElementById('emergency-cfg-subtitle');
+  const cfgDeleteBtn = document.getElementById('emergency-cfg-delete-btn');
+  const btnSixMonths = document.getElementById('btn-six-months-goal');
+  const cfgName = document.getElementById('emergency-cfg-name');
   const cfgSugg = document.getElementById('emergency-cfg-suggested');
   const cfgGoal = document.getElementById('emergency-cfg-goal');
+  const cfgTargetDate = document.getElementById('emergency-cfg-target-date');
   const cfgInit = document.getElementById('emergency-cfg-initial');
   const cfgYield = document.getElementById('emergency-cfg-yield');
+
+  if (cfgTitleEl) cfgTitleEl.textContent = `Configurar • ${reserve.icon} ${reserve.name}`;
+  if (cfgSubEl) cfgSubEl.textContent = reserve.isPrimary ? 'Reserva principal (Pague-se Primeiro).' : 'Personalize nome, meta e prazo desta reserva.';
+  if (cfgDeleteBtn) {
+    if (reserve.isPrimary) cfgDeleteBtn.classList.add('hidden');
+    else cfgDeleteBtn.classList.remove('hidden');
+  }
+  if (btnSixMonths) {
+    if (reserve.isPrimary) btnSixMonths.classList.remove('hidden');
+    else btnSixMonths.classList.add('hidden');
+  }
+
+  if (cfgName) cfgName.value = reserve.name;
   if (cfgSugg) cfgSugg.value = formatInputDecimalBR(summary.suggested);
   if (cfgGoal) cfgGoal.value = formatInputDecimalBR(summary.goalAmount);
+  if (cfgTargetDate) cfgTargetDate.value = reserve.targetDate || '';
   if (cfgInit) cfgInit.value = formatInputDecimalBR(summary.initialBalance);
-  if (cfgYield) cfgYield.value = summary.cfg.yieldLabel;
+  if (cfgYield) cfgYield.value = reserve.yieldLabel;
+  updateEmergencyConfigDatePreview();
 
-  // Histórico de movimentações
+  // 6. Histórico de Movimentações (Desta reserva vs Todas)
+  const histTitleEl = document.getElementById('emergency-history-title');
+  const histSubEl = document.getElementById('emergency-history-subtitle');
+  const btnScopeSel = document.getElementById('btn-history-scope-selected');
+  const btnScopeAll = document.getElementById('btn-history-scope-all');
   const listEl = document.getElementById('emergency-history-list');
   const emptyEl = document.getElementById('emergency-history-empty');
   const countEl = document.getElementById('emergency-history-count');
 
-  if (countEl) countEl.textContent = `${summary.allTxs.length} movimentação(ões)`;
+  const isAllScope = emergencyHistoryScope === 'all';
+  if (btnScopeSel && btnScopeAll) {
+    btnScopeSel.className = !isAllScope
+      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-emerald-700 shadow-xs transition'
+      : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-700 transition';
+    btnScopeAll.className = isAllScope
+      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-emerald-700 shadow-xs transition'
+      : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-700 transition';
+  }
+  if (histTitleEl) {
+    histTitleEl.textContent = isAllScope ? 'Histórico de Todas as Reservas' : `Histórico • ${reserve.name}`;
+  }
+  if (histSubEl) {
+    histSubEl.textContent = isAllScope
+      ? 'Todos os aportes e resgates registrados em todas as suas reservas'
+      : `Aportes e resgates vinculados à reserva "${reserve.name}"`;
+  }
+
+  const displayedTxs = isAllScope ? overview.allTxs : summary.allTxs;
+  if (countEl) countEl.textContent = `${displayedTxs.length} movimentação(ões)`;
   if (!listEl) return;
 
-  if (summary.allTxs.length === 0) {
+  if (displayedTxs.length === 0) {
     listEl.innerHTML = '';
     if (emptyEl) emptyEl.classList.remove('hidden');
     return;
   }
 
   if (emptyEl) emptyEl.classList.add('hidden');
-  listEl.innerHTML = summary.allTxs.map((tx) => {
+  listEl.innerHTML = displayedTxs.map((tx) => {
     const isWithdrawal = tx.tipo === 'receita' || tx.emergencyAction === 'resgate';
     const statusInfo = getTransactionStatusInfo(tx);
     const mInfo = MONTHS_LIST.find((m) => m.id === tx.mes);
     const mShort = mInfo ? mInfo.short : tx.mes;
+    const txRes = getReserveById(getTransactionReserveId(tx));
+    const txResTheme = getReserveTheme(txRes?.color);
     const iconBg = isWithdrawal ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600';
     const iconCls = isWithdrawal ? 'fa-hand-holding-dollar' : 'fa-shield-halved';
     const valCls = isWithdrawal ? 'text-amber-700' : 'text-emerald-700';
@@ -7120,8 +7755,11 @@ function renderEmergencyTab() {
             <i class="fa-solid ${iconCls}"></i>
           </div>
           <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-bold text-sm text-slate-900 truncate">${escapeHTML(tx.descricao)}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md border ${txResTheme.badge}">
+                ${escapeHTML(txRes?.icon || '🛡️')} ${escapeHTML(txRes?.name || 'Reserva')}
+              </span>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${isWithdrawal ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
                 ${isWithdrawal ? 'Resgate' : 'Aporte'}
               </span>
@@ -7140,7 +7778,7 @@ function renderEmergencyTab() {
             <span>${statusInfo.label}</span>
           </button>
           <span class="text-sm sm:text-base font-extrabold font-display ${valCls} whitespace-nowrap">${sign}${formatBRL(tx.valor)}</span>
-          <button type="button" onclick="deleteTransaction('${tx.id}')" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir movimentação">
+          <button type="button" onclick="confirmDeleteTransaction('${tx.id}')" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition flex items-center justify-center" title="Excluir movimentação">
             <i class="fa-solid fa-trash-can text-xs"></i>
           </button>
         </div>
@@ -7149,6 +7787,47 @@ function renderEmergencyTab() {
   }).join('');
 }
 
+window.updateEmergencyConfigDatePreview = function() {
+  const previewEl = document.getElementById('emergency-cfg-date-preview');
+  if (!previewEl) return;
+  const targetDate = document.getElementById('emergency-cfg-target-date')?.value || '';
+  if (!targetDate) {
+    previewEl.classList.add('hidden');
+    emergencyConfigCalculatedMonthly = 0;
+    return;
+  }
+
+  const summary = getReserveSummary(selectedReserveId, currentMonth);
+  const goalVal = parseDecimalBR(document.getElementById('emergency-cfg-goal')?.value) || summary.goalAmount;
+  const initVal = parseDecimalBR(document.getElementById('emergency-cfg-initial')?.value);
+  const netTxSaved = Math.max(0, summary.confirmedDeposits - summary.confirmedWithdrawals);
+  const effectiveSaved = Math.max(0, (isNaN(initVal) || initVal < 0 ? 0 : initVal) + netTxSaved);
+  const stats = calculateReserveDeadlineStats(goalVal, effectiveSaved, targetDate, summary.suggested);
+  emergencyConfigCalculatedMonthly = stats.requiredMonthly;
+
+  previewEl.classList.remove('hidden');
+  if (stats.goalReached) {
+    previewEl.innerHTML = `<p class="font-bold text-emerald-800">🎉 Você já alcançou o valor esperado!</p>`;
+  } else if (stats.isOverdue) {
+    previewEl.innerHTML = `<p class="font-semibold text-rose-700">⚠️ Data no passado (${stats.timeLeftLabel}). Faltam <strong>${formatBRL(stats.remainingAmount)}</strong>.</p>`;
+  } else {
+    previewEl.innerHTML = `
+      <p><strong>${stats.timeLeftLabel}</strong> até ${stats.targetDateBr}. Para juntar os <strong>${formatBRL(stats.remainingAmount)}</strong> restantes, guarde aprox. <strong>${formatBRL(stats.requiredMonthly)}/mês</strong>.</p>
+      <button type="button" onclick="applyEmergencyConfigCalculatedMonthly()" class="text-[11px] font-bold text-teal-800 hover:text-teal-950 underline">
+        Usar ${formatBRL(stats.requiredMonthly)} como sugestão mensal
+      </button>
+    `;
+  }
+};
+
+window.applyEmergencyConfigCalculatedMonthly = function() {
+  if (emergencyConfigCalculatedMonthly > 0) {
+    const el = document.getElementById('emergency-cfg-suggested');
+    if (el) el.value = formatInputDecimalBR(emergencyConfigCalculatedMonthly);
+    showToast(`Sugestão mensal ajustada para ${formatBRL(emergencyConfigCalculatedMonthly)} (clique em Salvar Alterações)`, 'info');
+  }
+};
+
 window.setEmergencyQuickAmount = function(val) {
   const el = document.getElementById('emergency-valor');
   if (el) el.value = formatInputDecimalBR(val);
@@ -7156,17 +7835,21 @@ window.setEmergencyQuickAmount = function(val) {
 
 window.onEmergencyActionChange = function() {
   const selected = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+  const reserve = getReserveById(selectedReserveId);
   const descEl = document.getElementById('emergency-desc');
   const hintEl = document.getElementById('emergency-action-hint');
   const btnEl = document.getElementById('emergency-submit-btn');
   const labelEl = document.getElementById('emergency-submit-label');
 
+  const defaultDep = getDefaultReserveDescription(reserve, 'deposito');
+  const defaultRes = getDefaultReserveDescription(reserve, 'resgate');
+
   if (selected === 'resgate') {
-    if (descEl && (!descEl.value || descEl.value === 'Reserva de Emergência')) {
-      descEl.value = 'Resgate Reserva de Emergência';
+    if (descEl && (!descEl.value || descEl.value === defaultDep || descEl.value === 'Reserva de Emergência')) {
+      descEl.value = defaultRes;
     }
     if (hintEl) {
-      hintEl.textContent = 'Retira da Reserva de Emergência e entra como receita no mês para cobrir o imprevisto.';
+      hintEl.textContent = `Retira de "${reserve.name}" e entra como receita no mês.`;
       hintEl.className = 'text-[11px] text-amber-700 mt-1.5';
     }
     if (btnEl) {
@@ -7174,11 +7857,11 @@ window.onEmergencyActionChange = function() {
     }
     if (labelEl) labelEl.textContent = 'Registrar Resgate';
   } else {
-    if (descEl && (!descEl.value || descEl.value === 'Resgate Reserva de Emergência')) {
-      descEl.value = 'Reserva de Emergência';
+    if (descEl && (!descEl.value || descEl.value === defaultRes || descEl.value === 'Resgate Reserva de Emergência')) {
+      descEl.value = defaultDep;
     }
     if (hintEl) {
-      hintEl.textContent = 'Sai do saldo do mês e entra na sua Reserva de Emergência.';
+      hintEl.textContent = `Sai do saldo do mês e entra em "${reserve.name}".`;
       hintEl.className = 'text-[11px] text-emerald-700 mt-1.5';
     }
     if (btnEl) {
@@ -7189,24 +7872,31 @@ window.onEmergencyActionChange = function() {
 };
 
 /**
- * Atalho 1-clique: guarda o valor sugerido (padrão R$ 100,00) na Reserva de Emergência do mês atual.
- * Se já existir um lançamento pendente da reserva neste mês, confirma como pago em vez de duplicar.
+ * Atalho 1-clique: guarda o valor sugerido na reserva selecionada (ou informada) no mês atual.
+ * Se já existir um lançamento pendente desta reserva neste mês, confirma como pago em vez de duplicar.
  */
-window.quickSaveEmergencySuggested = function() {
+window.quickSaveEmergencySuggested = function(targetReserveId = null) {
   if (!dbState) return;
-  const cfg = getEmergencyFundConfig();
-  const amount = Math.round((parseFloat(cfg.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED) * 100) / 100;
+  const reserve = getReserveById(targetReserveId || selectedReserveId);
+  const amount = Math.round((parseFloat(reserve.monthlySuggested) || EMERGENCY_DEFAULT_SUGGESTED) * 100) / 100;
   const todayStr = new Date().toISOString().split('T')[0];
 
-  // Se já existir um aporte pendente no mês atual, apenas efetiva
+  // Se já existir um aporte pendente desta reserva no mês atual, apenas efetiva
   const pendingTx = (dbState.transactions || []).find(
-    (tx) => tx.mes === currentMonth && isEmergencyCategory(tx.categoria) && tx.tipo === 'despesa' && tx.status !== 'pago' && tx.status !== 'recebido'
+    (tx) =>
+      tx.mes === currentMonth &&
+      isEmergencyCategory(tx.categoria) &&
+      getTransactionReserveId(tx) === reserve.id &&
+      tx.tipo === 'despesa' &&
+      tx.status !== 'pago' &&
+      tx.status !== 'recebido'
   );
   if (pendingTx) {
     pendingTx.status = 'pago';
     pendingTx.paidAt = todayStr;
+    pendingTx.reserveId = reserve.id;
     saveDatabase(currentUser);
-    showToast(`Reserva de Emergência de ${formatBRL(pendingTx.valor)} confirmada! 🛡️`, 'success');
+    showToast(`${reserve.name} de ${formatBRL(pendingTx.valor)} confirmada! ${reserve.icon}`, 'success');
     return;
   }
 
@@ -7223,28 +7913,33 @@ window.quickSaveEmergencySuggested = function() {
     mes: currentMonth,
     data: txDate,
     dataVencimento: txDate,
-    descricao: 'Reserva de Emergência',
+    descricao: getDefaultReserveDescription(reserve, 'deposito'),
     categoria: getEmergencyCategoryName(),
     formaPagamento: 'pix',
     responsavel: 'Casa',
     lancadoPor: currentUser,
     parcelasTotal: 1,
     parcelaAtual: 1,
-    emergencyAction: 'deposito'
+    emergencyAction: 'deposito',
+    reserveId: reserve.id
   };
 
   dbState.transactions.push(newTx);
   saveDatabase(currentUser);
-  showToast(`${formatBRL(amount)} guardado na Reserva de Emergência! 🛡️`, 'success');
+  showToast(`${formatBRL(amount)} guardado em ${reserve.name}! ${reserve.icon}`, 'success');
 };
 
 window.handleEmergencyFormSubmit = function(e) {
   if (e && e.preventDefault) e.preventDefault();
   if (!dbState) return;
 
+  const targetResId = document.getElementById('emergency-reserve-select')?.value || selectedReserveId;
+  const reserve = getReserveById(targetResId);
+  selectedReserveId = reserve.id;
+
   const action = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
   const valor = parseDecimalBR(document.getElementById('emergency-valor')?.value);
-  const desc = (document.getElementById('emergency-desc')?.value || '').trim() || (action === 'resgate' ? 'Resgate Reserva de Emergência' : 'Reserva de Emergência');
+  const desc = (document.getElementById('emergency-desc')?.value || '').trim() || getDefaultReserveDescription(reserve, action);
   const mes = document.getElementById('emergency-mes')?.value || currentMonth;
   const data = document.getElementById('emergency-data')?.value || buildDateForMonth(mes, 5);
   const responsavel = document.getElementById('emergency-resp')?.value || 'Casa';
@@ -7274,21 +7969,21 @@ window.handleEmergencyFormSubmit = function(e) {
     lancadoPor: currentUser,
     parcelasTotal: 1,
     parcelaAtual: 1,
-    emergencyAction: action
+    emergencyAction: action,
+    reserveId: reserve.id
   };
 
   dbState.transactions.push(newTx);
   saveDatabase(currentUser);
 
-  // Restaura o valor sugerido no campo para facilitar o próximo aporte
-  const cfg = getEmergencyFundConfig();
+  // Restaura o valor sugerido da reserva no campo para facilitar o próximo aporte
   const valorEl = document.getElementById('emergency-valor');
-  if (valorEl) valorEl.value = formatInputDecimalBR(cfg.monthlySuggested);
+  if (valorEl) valorEl.value = formatInputDecimalBR(reserve.monthlySuggested);
 
   showToast(
     isWithdrawal
-      ? `Resgate de ${formatBRL(newTx.valor)} registrado na Reserva de Emergência!`
-      : `${formatBRL(newTx.valor)} guardado na Reserva de Emergência! 🛡️`,
+      ? `Resgate de ${formatBRL(newTx.valor)} registrado em ${reserve.name}!`
+      : `${formatBRL(newTx.valor)} guardado em ${reserve.name}! ${reserve.icon}`,
     'success'
   );
 };
@@ -7297,11 +7992,20 @@ window.handleSaveEmergencyConfig = function(e) {
   if (e && e.preventDefault) e.preventDefault();
   if (!dbState) return;
 
+  const reserve = getReserveById(selectedReserveId);
+  if (!reserve) return;
+
+  const name = (document.getElementById('emergency-cfg-name')?.value || '').trim();
   const suggested = parseDecimalBR(document.getElementById('emergency-cfg-suggested')?.value);
   const goal = parseDecimalBR(document.getElementById('emergency-cfg-goal')?.value);
+  const targetDate = (document.getElementById('emergency-cfg-target-date')?.value || '').trim();
   const initial = parseDecimalBR(document.getElementById('emergency-cfg-initial')?.value);
   const yieldLabel = (document.getElementById('emergency-cfg-yield')?.value || '').trim() || 'Caixinha / CDB 100% CDI';
 
+  if (!name) {
+    showToast('Informe um nome para a reserva!', 'error');
+    return;
+  }
   if (isNaN(suggested) || suggested <= 0) {
     showToast('Informe um valor sugerido mensal válido!', 'error');
     return;
@@ -7311,32 +8015,332 @@ window.handleSaveEmergencyConfig = function(e) {
     return;
   }
 
-  const cfg = getEmergencyFundConfig();
-  cfg.monthlySuggested = Math.round(suggested * 100) / 100;
-  cfg.goalAmount = Math.round(goal * 100) / 100;
-  cfg.initialBalance = (!isNaN(initial) && initial >= 0) ? Math.round(initial * 100) / 100 : 0;
-  cfg.yieldLabel = yieldLabel;
-  dbState.emergencyFund = cfg;
+  reserve.name = name;
+  reserve.monthlySuggested = Math.round(suggested * 100) / 100;
+  reserve.goalAmount = Math.round(goal * 100) / 100;
+  reserve.targetDate = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : '';
+  reserve.initialBalance = (!isNaN(initial) && initial >= 0) ? Math.round(initial * 100) / 100 : 0;
+  reserve.yieldLabel = yieldLabel;
 
-  // Atualiza também o valor sugerido da conta fixa da Reserva de Emergência, se ativa
-  const emgBill = (dbState.recurringBills || []).find((b) => b.id === 'rec_reserva_emergencia');
-  if (emgBill) {
-    emgBill.valor = cfg.monthlySuggested;
+  if (reserve.isPrimary) {
+    syncLegacyEmergencyFundFromPrimary();
+    const emgBill = (dbState.recurringBills || []).find((b) => b.id === 'rec_reserva_emergencia');
+    if (emgBill) {
+      emgBill.valor = reserve.monthlySuggested;
+      emgBill.descricao = reserve.name;
+    }
   }
 
   const valorEl = document.getElementById('emergency-valor');
-  if (valorEl) valorEl.value = formatInputDecimalBR(cfg.monthlySuggested);
+  if (valorEl) valorEl.value = formatInputDecimalBR(reserve.monthlySuggested);
+  const descEl = document.getElementById('emergency-desc');
+  const action = document.querySelector('input[name="emergency-action"]:checked')?.value || 'deposito';
+  if (descEl) descEl.value = getDefaultReserveDescription(reserve, action);
 
   saveDatabase(currentUser);
-  showToast(`Configurações da Reserva salvas (sugerido ${formatBRL(cfg.monthlySuggested)}/mês)! 🛡️`, 'success');
+  showToast(`"${reserve.name}" atualizada com sucesso! ${reserve.icon}`, 'success');
 };
 
 window.applySixMonthsGoalSuggestion = function() {
-  const summary = getEmergencyFundSummary(currentMonth);
+  const summary = getReserveSummary(PRIMARY_RESERVE_ID, currentMonth);
   const sixMonths = Math.max(1000, Math.round(summary.essentialMonthly * 6 * 100) / 100);
   const goalEl = document.getElementById('emergency-cfg-goal');
   if (goalEl) goalEl.value = formatInputDecimalBR(sixMonths);
-  showToast(`Sugestão de 6 meses de contas: ${formatBRL(sixMonths)} (clique em Salvar Configurações)`, 'info');
+  updateEmergencyConfigDatePreview();
+  showToast(`Sugestão de 6 meses de contas: ${formatBRL(sixMonths)} (clique em Salvar Alterações)`, 'info');
+};
+
+// ============================================================
+// MODAL: CRIAR / EDITAR RESERVA & META
+// ============================================================
+
+function renderReserveModalPickers(selectedIcon, selectedColor) {
+  const iconPicker = document.getElementById('reserve-modal-icon-picker');
+  const colorPicker = document.getElementById('reserve-modal-color-picker');
+  const headerIcon = document.getElementById('reserve-modal-header-icon');
+  const iconInput = document.getElementById('reserve-modal-icon');
+  const colorInput = document.getElementById('reserve-modal-color');
+
+  if (iconInput) iconInput.value = selectedIcon;
+  if (colorInput) colorInput.value = selectedColor;
+  if (headerIcon) headerIcon.textContent = selectedIcon;
+
+  if (iconPicker) {
+    iconPicker.innerHTML = RESERVE_ICON_OPTIONS.map((ico) => {
+      const active = ico === selectedIcon;
+      return `
+        <button type="button" onclick="selectReserveModalIcon('${ico}')" class="w-8 h-8 rounded-xl text-base flex items-center justify-center border transition ${active ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/25 scale-105' : 'border-slate-200 bg-slate-50 hover:bg-white'}">
+          ${ico}
+        </button>
+      `;
+    }).join('');
+  }
+
+  if (colorPicker) {
+    colorPicker.innerHTML = Object.entries(RESERVE_THEMES).map(([key, cfg]) => {
+      const active = key === selectedColor;
+      return `
+        <button type="button" onclick="selectReserveModalColor('${key}')" title="${cfg.label}" class="w-7 h-7 rounded-full ${cfg.dot} transition flex items-center justify-center ${active ? 'ring-2 ring-offset-2 ring-slate-800 scale-110' : 'opacity-75 hover:opacity-100'}">
+          ${active ? '<i class="fa-solid fa-check text-white text-[10px]"></i>' : ''}
+        </button>
+      `;
+    }).join('');
+  }
+}
+
+window.selectReserveModalIcon = function(icon) {
+  const color = document.getElementById('reserve-modal-color')?.value || 'indigo';
+  renderReserveModalPickers(icon, color);
+};
+
+window.selectReserveModalColor = function(color) {
+  const icon = document.getElementById('reserve-modal-icon')?.value || '🎯';
+  renderReserveModalPickers(icon, color);
+};
+
+window.openReserveModal = function(reserveIdToEdit = null) {
+  const modal = document.getElementById('modal-reserve');
+  if (!modal) return;
+
+  const titleEl = document.getElementById('reserve-modal-title');
+  const submitLabel = document.getElementById('reserve-modal-submit-label');
+  const deleteBtn = document.getElementById('reserve-modal-delete-btn');
+  const idInput = document.getElementById('reserve-modal-id');
+  const nameInput = document.getElementById('reserve-modal-name');
+  const goalInput = document.getElementById('reserve-modal-goal');
+  const dateInput = document.getElementById('reserve-modal-target-date');
+  const initialInput = document.getElementById('reserve-modal-initial');
+  const suggestedInput = document.getElementById('reserve-modal-suggested');
+  const yieldInput = document.getElementById('reserve-modal-yield');
+
+  if (reserveIdToEdit) {
+    const res = getReserveById(reserveIdToEdit);
+    if (!res) return;
+    if (titleEl) titleEl.textContent = `Editar • ${res.name}`;
+    if (submitLabel) submitLabel.textContent = 'Salvar Alterações';
+    if (idInput) idInput.value = res.id;
+    if (nameInput) nameInput.value = res.name;
+    if (goalInput) goalInput.value = formatInputDecimalBR(res.goalAmount);
+    if (dateInput) dateInput.value = res.targetDate || '';
+    if (initialInput) initialInput.value = formatInputDecimalBR(res.initialBalance);
+    if (suggestedInput) suggestedInput.value = formatInputDecimalBR(res.monthlySuggested);
+    if (yieldInput) yieldInput.value = res.yieldLabel || 'Caixinha / CDB 100% CDI';
+    if (deleteBtn) {
+      if (res.isPrimary) deleteBtn.classList.add('hidden');
+      else deleteBtn.classList.remove('hidden');
+    }
+    renderReserveModalPickers(res.icon || '🎯', res.color || 'emerald');
+  } else {
+    if (titleEl) titleEl.textContent = 'Nova Reserva / Meta';
+    if (submitLabel) submitLabel.textContent = 'Criar Reserva';
+    if (idInput) idInput.value = '';
+    if (nameInput) nameInput.value = '';
+    if (goalInput) goalInput.value = '';
+
+    // Sugere uma data padrão 12 meses à frente para facilitar o preenchimento
+    const nextYear = new Date();
+    nextYear.setFullYear(nextYear.getFullYear() + 1);
+    const defaultDate = `${nextYear.getFullYear()}-${String(nextYear.getMonth() + 1).padStart(2, '0')}-${String(nextYear.getDate()).padStart(2, '0')}`;
+    if (dateInput) dateInput.value = defaultDate;
+
+    if (initialInput) initialInput.value = '0,00';
+    if (suggestedInput) suggestedInput.value = '200,00';
+    if (yieldInput) yieldInput.value = 'Caixinha / CDB 100% CDI';
+    if (deleteBtn) deleteBtn.classList.add('hidden');
+
+    // Alterna cores automaticamente conforme quantidade já criada
+    const colorKeys = Object.keys(RESERVE_THEMES);
+    const nextColor = colorKeys[getReservesList().length % colorKeys.length] || 'indigo';
+    renderReserveModalPickers('🎯', nextColor);
+  }
+
+  updateReserveModalPreview(false);
+  modal.classList.remove('hidden');
+  setTimeout(() => nameInput?.focus(), 60);
+};
+
+window.closeReserveModal = function() {
+  const modal = document.getElementById('modal-reserve');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.updateReserveModalPreview = function(autoFillSuggested = false) {
+  const boxEl = document.getElementById('reserve-modal-pace-box');
+  if (!boxEl) return;
+
+  const editId = document.getElementById('reserve-modal-id')?.value || '';
+  const goalVal = parseDecimalBR(document.getElementById('reserve-modal-goal')?.value);
+  const initialVal = parseDecimalBR(document.getElementById('reserve-modal-initial')?.value);
+  const targetDate = (document.getElementById('reserve-modal-target-date')?.value || '').trim();
+
+  if (isNaN(goalVal) || goalVal <= 0 || !targetDate) {
+    boxEl.classList.add('hidden');
+    reserveModalCalculatedMonthly = 0;
+    return;
+  }
+
+  let extraSavedFromTxs = 0;
+  if (editId) {
+    const existingSummary = getReserveSummary(editId, currentMonth);
+    extraSavedFromTxs = Math.max(0, existingSummary.confirmedDeposits - existingSummary.confirmedWithdrawals);
+  }
+  const effectiveSaved = Math.max(0, (isNaN(initialVal) || initialVal < 0 ? 0 : initialVal) + extraSavedFromTxs);
+  const stats = calculateReserveDeadlineStats(goalVal, effectiveSaved, targetDate, 0);
+  reserveModalCalculatedMonthly = stats.requiredMonthly;
+
+  if (autoFillSuggested && stats.requiredMonthly > 0 && !editId) {
+    const suggEl = document.getElementById('reserve-modal-suggested');
+    if (suggEl) suggEl.value = formatInputDecimalBR(stats.requiredMonthly);
+  }
+
+  boxEl.classList.remove('hidden');
+  if (stats.goalReached) {
+    boxEl.innerHTML = `<p class="font-bold text-emerald-700">🎉 O valor inicial/guardado já atinge a meta de ${formatBRL(goalVal)}!</p>`;
+  } else if (stats.isOverdue) {
+    boxEl.innerHTML = `<p class="font-semibold text-rose-700">⚠️ A data escolhida já passou (${stats.timeLeftLabel}). Escolha uma data futura para calcular o aporte mensal.</p>`;
+  } else {
+    boxEl.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <p class="font-bold text-indigo-950">📅 ${stats.timeLeftLabel} (até ${stats.targetDateBr})</p>
+          <p class="text-[11px] text-indigo-800 mt-0.5">
+            Faltam <strong>${formatBRL(stats.remainingAmount)}</strong> • Ritmo ideal: <strong class="text-indigo-950">${formatBRL(stats.requiredMonthly)}/mês</strong>
+          </p>
+        </div>
+        <button type="button" onclick="applyReserveModalCalculatedMonthly()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold shrink-0 transition">
+          Usar ${formatBRL(stats.requiredMonthly)}
+        </button>
+      </div>
+    `;
+  }
+};
+
+window.applyReserveModalCalculatedMonthly = function() {
+  if (reserveModalCalculatedMonthly > 0) {
+    const suggEl = document.getElementById('reserve-modal-suggested');
+    if (suggEl) suggEl.value = formatInputDecimalBR(reserveModalCalculatedMonthly);
+  }
+};
+
+window.handleSaveReserveModal = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!dbState) return;
+
+  const editId = (document.getElementById('reserve-modal-id')?.value || '').trim();
+  const name = (document.getElementById('reserve-modal-name')?.value || '').trim();
+  const goalVal = parseDecimalBR(document.getElementById('reserve-modal-goal')?.value);
+  const targetDate = (document.getElementById('reserve-modal-target-date')?.value || '').trim();
+  const initialVal = parseDecimalBR(document.getElementById('reserve-modal-initial')?.value);
+  const suggestedVal = parseDecimalBR(document.getElementById('reserve-modal-suggested')?.value);
+  const yieldLabel = (document.getElementById('reserve-modal-yield')?.value || '').trim() || 'Caixinha / CDB 100% CDI';
+  const icon = document.getElementById('reserve-modal-icon')?.value || '🎯';
+  const color = document.getElementById('reserve-modal-color')?.value || 'indigo';
+
+  if (!name) {
+    showToast('Digite um nome para a reserva!', 'error');
+    return;
+  }
+  if (isNaN(goalVal) || goalVal <= 0) {
+    showToast('Informe um valor esperado (meta) maior que zero!', 'error');
+    return;
+  }
+  if (isNaN(suggestedVal) || suggestedVal <= 0) {
+    showToast('Informe um aporte sugerido mensal válido!', 'error');
+    return;
+  }
+
+  ensureEmergencyFundSetup();
+
+  if (editId) {
+    const existing = dbState.reserves.find((r) => r.id === editId);
+    if (!existing) return;
+    existing.name = name;
+    existing.goalAmount = Math.round(goalVal * 100) / 100;
+    existing.targetDate = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : '';
+    existing.initialBalance = (!isNaN(initialVal) && initialVal >= 0) ? Math.round(initialVal * 100) / 100 : 0;
+    existing.monthlySuggested = Math.round(suggestedVal * 100) / 100;
+    existing.yieldLabel = yieldLabel;
+    existing.icon = icon;
+    existing.color = RESERVE_THEMES[color] ? color : existing.color;
+
+    if (existing.isPrimary) {
+      syncLegacyEmergencyFundFromPrimary();
+      const emgBill = (dbState.recurringBills || []).find((b) => b.id === 'rec_reserva_emergencia');
+      if (emgBill) {
+        emgBill.valor = existing.monthlySuggested;
+        emgBill.descricao = existing.name;
+      }
+    }
+
+    selectedReserveId = existing.id;
+    saveDatabase(currentUser);
+    closeReserveModal();
+    showToast(`Reserva "${existing.name}" atualizada! ${existing.icon}`, 'success');
+    return;
+  }
+
+  // Criar nova reserva
+  const newReserve = normalizeReserveRecord({
+    id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    icon,
+    color,
+    goalAmount: Math.round(goalVal * 100) / 100,
+    targetDate: /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : '',
+    monthlySuggested: Math.round(suggestedVal * 100) / 100,
+    initialBalance: (!isNaN(initialVal) && initialVal >= 0) ? Math.round(initialVal * 100) / 100 : 0,
+    yieldLabel,
+    isPrimary: false,
+    createdAt: new Date().toISOString()
+  });
+
+  dbState.reserves.push(newReserve);
+  selectedReserveId = newReserve.id;
+
+  const valorEl = document.getElementById('emergency-valor');
+  const descEl = document.getElementById('emergency-desc');
+  if (valorEl) valorEl.value = formatInputDecimalBR(newReserve.monthlySuggested);
+  if (descEl) descEl.value = getDefaultReserveDescription(newReserve, 'deposito');
+
+  saveDatabase(currentUser);
+  closeReserveModal();
+  showToast(`Nova reserva "${newReserve.name}" criada! ${newReserve.icon}`, 'success');
+};
+
+window.deleteReserve = function(reserveId) {
+  if (!dbState || !Array.isArray(dbState.reserves)) return;
+  const target = dbState.reserves.find((r) => r.id === reserveId);
+  if (!target) return;
+  if (target.isPrimary || target.id === PRIMARY_RESERVE_ID) {
+    showToast('A reserva principal não pode ser excluída (você pode editá-la).', 'warning');
+    return;
+  }
+
+  const linkedTxs = (dbState.transactions || []).filter(
+    (tx) => isEmergencyCategory(tx.categoria) && tx.reserveId === target.id
+  );
+  const msg = linkedTxs.length > 0
+    ? `Deseja excluir a reserva "${target.name}"?\n\nAs ${linkedTxs.length} movimentação(ões) já registradas nela serão mantidas e transferidas para a Reserva Principal para não alterar seu saldo mensal.`
+    : `Deseja excluir a reserva "${target.name}"?`;
+
+  if (!confirm(msg)) return;
+
+  const primary = dbState.reserves.find((r) => r.isPrimary || r.id === PRIMARY_RESERVE_ID) || dbState.reserves[0];
+  linkedTxs.forEach((tx) => {
+    tx.reserveId = primary ? primary.id : PRIMARY_RESERVE_ID;
+  });
+
+  dbState.reserves = dbState.reserves.filter((r) => r.id !== target.id);
+  selectedReserveId = primary ? primary.id : PRIMARY_RESERVE_ID;
+
+  closeReserveModal();
+  saveDatabase(currentUser);
+  showToast(`Reserva "${target.name}" excluída.`, 'info');
+};
+
+window.deleteReserveFromModal = function() {
+  const editId = document.getElementById('reserve-modal-id')?.value;
+  if (editId) deleteReserve(editId);
 };
 
 /**
@@ -8148,19 +9152,21 @@ function renderDashboardTab() {
   // 0. Lembrete Automático de Fim de Ano (Extração Anual)
   renderYearEndReminderBanner();
 
-  // 0.1 Banner Prioritário #1: Reserva de Emergência (Pague-se Primeiro)
+  // 0.1 Banner Prioritário #1: Reserva de Emergência & Múltiplas Reservas (Pague-se Primeiro)
   const emgSummary = getEmergencyFundSummary(currentMonth);
+  const emgOverview = emgSummary.overview || getAllReservesOverview(currentMonth);
   const dashEmgTotal = document.getElementById('dash-emergency-total');
   const dashEmgBadge = document.getElementById('dash-emergency-month-badge');
   const dashEmgSummaryEl = document.getElementById('dash-emergency-summary');
   const dashEmgBtnLabel = document.getElementById('dash-btn-emergency-quick-label');
+  const dashReservesPillsEl = document.getElementById('dash-reserves-pills');
   const dashMonthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   const dashMonthShort = dashMonthObj ? dashMonthObj.short : currentMonth;
 
-  if (dashEmgTotal) dashEmgTotal.textContent = formatBRL(emgSummary.totalSaved);
+  if (dashEmgTotal) dashEmgTotal.textContent = formatBRL(emgOverview.totalSavedAll);
   if (dashEmgBadge) {
-    if (emgSummary.monthHasConfirmedDeposit) {
-      dashEmgBadge.textContent = `✅ Guardado em ${dashMonthShort}: ${formatBRL(emgSummary.monthSavedConfirmed)}`;
+    if (emgOverview.totalMonthConfirmedAll > 0) {
+      dashEmgBadge.textContent = `✅ Guardado em ${dashMonthShort}: ${formatBRL(emgOverview.totalMonthConfirmedAll)}`;
       dashEmgBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
     } else {
       dashEmgBadge.textContent = `⏳ Sugerido ${dashMonthShort}: ${formatBRL(emgSummary.suggested)}`;
@@ -8168,12 +9174,46 @@ function renderDashboardTab() {
     }
   }
   if (dashEmgSummaryEl) {
-    dashEmgSummaryEl.innerHTML = `Total guardado: <strong id="dash-emergency-total" class="text-emerald-950 font-extrabold">${formatBRL(emgSummary.totalSaved)}</strong> (${emgSummary.progressPercent.toFixed(1)}% da meta de ${formatBRL(emgSummary.goalAmount)}) • Sugestão mensal: <strong>${formatBRL(emgSummary.suggested)}</strong>.`;
+    if (emgOverview.count > 1) {
+      dashEmgSummaryEl.innerHTML = `Total em <strong>${emgOverview.count} reservas</strong>: <strong id="dash-emergency-total" class="text-emerald-950 font-extrabold">${formatBRL(emgOverview.totalSavedAll)}</strong> (${emgOverview.overallProgressPercent.toFixed(1)}% de ${formatBRL(emgOverview.totalGoalAll)}) • Principal: <strong>${formatBRL(emgSummary.totalSaved)}</strong>.`;
+    } else {
+      const dateStr = emgSummary.deadline?.hasTargetDate ? ` • Prazo: <strong>${emgSummary.deadline.targetDateBr}</strong>` : '';
+      dashEmgSummaryEl.innerHTML = `Total guardado: <strong id="dash-emergency-total" class="text-emerald-950 font-extrabold">${formatBRL(emgSummary.totalSaved)}</strong> (${emgSummary.progressPercent.toFixed(1)}% da meta de ${formatBRL(emgSummary.goalAmount)})${dateStr} • Sugestão mensal: <strong>${formatBRL(emgSummary.suggested)}</strong>.`;
+    }
   }
   if (dashEmgBtnLabel) {
     dashEmgBtnLabel.textContent = emgSummary.monthHasConfirmedDeposit
       ? `+ Guardar ${formatBRL(emgSummary.suggested)}`
       : `Guardar ${formatBRL(emgSummary.suggested)}`;
+  }
+  if (dashReservesPillsEl) {
+    const showPills = emgOverview.count > 1 || emgSummary.deadline?.hasTargetDate;
+    if (showPills) {
+      dashReservesPillsEl.classList.remove('hidden');
+      dashReservesPillsEl.innerHTML = emgOverview.reserves.map((item) => {
+        const r = item.reserve;
+        const t = getReserveTheme(r.color);
+        const dlText = item.deadline.hasTargetDate
+          ? (item.deadline.goalReached ? ' • 🎉 Concluída' : ` • até ${item.deadline.targetDateBr}`)
+          : '';
+        return `
+          <button type="button" onclick="openReserveInTab('${r.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-slate-700 hover:text-emerald-900 shadow-2xs transition active:scale-95">
+            <span>${escapeHTML(r.icon)}</span>
+            <span class="font-bold text-slate-900">${escapeHTML(r.name)}</span>
+            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${t.badge}">${item.progressPercent.toFixed(0)}%</span>
+            <span class="text-slate-500 hidden sm:inline">${formatBRL(item.totalSaved)} / ${formatBRL(item.goalAmount)}${dlText}</span>
+          </button>
+        `;
+      }).join('') + `
+        <button type="button" onclick="switchTab('emergency'); openReserveModal();" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-dashed border-emerald-400 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100/70 transition">
+          <i class="fa-solid fa-plus text-[9px]"></i>
+          <span>Nova Reserva</span>
+        </button>
+      `;
+    } else {
+      dashReservesPillsEl.classList.add('hidden');
+      dashReservesPillsEl.innerHTML = '';
+    }
   }
 
   // 1. Banner Cofre de Regularização (Dívidas Congeladas dos Cartões Pausados)
@@ -13279,10 +14319,228 @@ window.onTxTerceiroCompraChange = function() {
   }
 };
 
+/**
+ * Retorna o objeto do cartão selecionado na Forma de Pagamento do modal Novo Lançamento (ou null se Pix/Dinheiro)
+ */
+function getTxSelectedCard() {
+  const payVal = document.getElementById('tx-formapagamento')?.value;
+  if (!payVal) return null;
+  return (dbState?.cards || []).find((c) => c.id === payVal) || null;
+}
+
+/**
+ * Garante que um <select> de mês contenha a opção desejada (ex: quando a fatura do cartão avança para o mês seguinte)
+ */
+function ensureSelectHasMonthOption(selectEl, monthId) {
+  if (!selectEl || !monthId) return;
+  const exists = Array.from(selectEl.options).some((o) => o.value === monthId);
+  if (!exists) {
+    const mObj = buildMonthObject(monthId);
+    if (mObj) {
+      const opt = document.createElement('option');
+      opt.value = mObj.id;
+      opt.textContent = mObj.label;
+      selectEl.appendChild(opt);
+    }
+  }
+}
+
+/**
+ * Calcula o mês de referência da fatura e a data de vencimento de acordo com o ciclo do cartão
+ */
+function getCardCycleBillingInfo(card, fallbackMonth = currentMonth) {
+  const now = new Date();
+  const todayMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayDay = now.getDate();
+  const opMonth = getOperationalMonth();
+  const nextTodayMonth = computeOffsetMonthId(todayMonth, 1);
+
+  const todayInCalendar = MONTHS_LIST.some((m) => m.id === todayMonth || m.id === nextTodayMonth);
+  let refMonth = fallbackMonth || currentMonth;
+  let afterClosing = false;
+
+  if (todayInCalendar && (!fallbackMonth || fallbackMonth === todayMonth || fallbackMonth === opMonth)) {
+    let offset = 0;
+    if (card && card.diaFechamento) {
+      if (todayDay >= card.diaFechamento) {
+        offset += 1;
+        afterClosing = true;
+      }
+      if (card.diaVencimento && card.diaFechamento > card.diaVencimento) {
+        offset += 1;
+      }
+    }
+    refMonth = computeOffsetMonthId(todayMonth, offset);
+  }
+
+  const dueDay = (card && card.diaVencimento) ? card.diaVencimento : 10;
+  const dueDate = buildDateForMonth(refMonth, dueDay);
+
+  return {
+    refMonth,
+    dueDay,
+    dueDate,
+    afterClosing,
+    hasDueDay: !!(card && card.diaVencimento),
+    hasClosingDay: !!(card && card.diaFechamento)
+  };
+}
+
+/**
+ * Atualiza a dica visual do ciclo do cartão e sincroniza Data de Vencimento e Mês de Referência
+ */
+function syncTxCardFieldsUI(card, options = {}) {
+  const { preserveMonth = false, preserveDate = false } = options;
+  const mesSelect = document.getElementById('tx-mes');
+  const dataInput = document.getElementById('tx-data');
+  const payHint = document.getElementById('tx-payment-hint');
+  const dataBadge = document.getElementById('tx-data-card-badge');
+  const mesBadge = document.getElementById('tx-mes-card-badge');
+  const instGroup = document.getElementById('tx-installment-group');
+  const instIcon = document.getElementById('tx-installment-icon');
+  const instCardBadge = document.getElementById('tx-installment-card-badge');
+
+  const today = new Date();
+  const todayMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const defaultNonCardDueDate = currentMonth === todayMonth
+    ? today.toISOString().split('T')[0]
+    : buildDateForMonth(currentMonth, 10);
+
+  if (card) {
+    const cycle = getCardCycleBillingInfo(card, currentMonth);
+
+    if (mesSelect && !preserveMonth) {
+      ensureSelectHasMonthOption(mesSelect, cycle.refMonth);
+      mesSelect.value = cycle.refMonth;
+    }
+
+    const effectiveMonth = (mesSelect && mesSelect.value) ? mesSelect.value : cycle.refMonth;
+    const effectiveDueDate = buildDateForMonth(effectiveMonth, cycle.dueDay);
+
+    if (dataInput && !preserveDate) {
+      dataInput.value = effectiveDueDate;
+    }
+
+    // Bloqueia edição manual da data de vencimento quando o cartão tem dia de vencimento configurado
+    if (dataInput) {
+      if (cycle.hasDueDay) {
+        dataInput.readOnly = true;
+        dataInput.tabIndex = -1;
+        dataInput.classList.add('bg-indigo-50/70', 'border-indigo-200', 'text-indigo-900', 'pointer-events-none', 'select-none');
+        dataInput.classList.remove('bg-slate-50', 'border-slate-200', 'text-slate-800');
+      } else {
+        dataInput.readOnly = false;
+        dataInput.tabIndex = 0;
+        dataInput.classList.remove('bg-indigo-50/70', 'border-indigo-200', 'text-indigo-900', 'pointer-events-none', 'select-none');
+        dataInput.classList.add('bg-slate-50', 'border-slate-200', 'text-slate-800');
+      }
+    }
+
+    if (mesSelect) {
+      mesSelect.classList.add('bg-indigo-50/60', 'border-indigo-200', 'text-indigo-900', 'font-semibold');
+      mesSelect.classList.remove('bg-slate-50', 'border-slate-200');
+    }
+
+    if (dataBadge) {
+      dataBadge.textContent = cycle.hasDueDay ? `Dia ${card.diaVencimento}` : 'Cartão';
+      dataBadge.classList.remove('hidden');
+    }
+    if (mesBadge) {
+      mesBadge.textContent = 'Fatura';
+      mesBadge.classList.remove('hidden');
+    }
+
+    if (instGroup) {
+      instGroup.classList.add('bg-indigo-50/60', 'border-indigo-200');
+      instGroup.classList.remove('bg-slate-50', 'border-slate-200');
+    }
+    if (instIcon) {
+      instIcon.className = 'fa-solid fa-credit-card text-indigo-600';
+    }
+    if (instCardBadge) {
+      instCardBadge.textContent = `Fatura ${card.nome}`;
+      instCardBadge.classList.remove('hidden');
+    }
+
+    if (payHint) {
+      const mObj = buildMonthObject(effectiveMonth);
+      const mShort = mObj ? mObj.short : effectiveMonth;
+      const shownDueDate = dataInput?.value || effectiveDueDate;
+      const parts = [];
+      if (card.diaFechamento) parts.push(`Fecha dia ${card.diaFechamento}`);
+      if (card.diaVencimento) parts.push(`Vence dia ${card.diaVencimento}`);
+      const cycleText = parts.length > 0 ? parts.join(' • ') : 'Sem ciclo configurado';
+      const closingNote = (!preserveMonth && cycle.afterClosing) ? ' (após fechamento)' : '';
+
+      payHint.className = 'text-[11px] text-indigo-700 bg-indigo-50/80 border border-indigo-200/80 rounded-xl px-2.5 py-1.5 mt-1.5 font-medium';
+      payHint.innerHTML = `<i class="fa-solid fa-credit-card mr-1"></i><strong>${escapeHTML(card.nome)}</strong> • ${cycleText} → Fatura <strong>${mShort}</strong>${closingNote} (venc. <strong>${formatDateBr(shownDueDate)}</strong>).`;
+    }
+  } else {
+    // Pix ou Dinheiro / Débito: libera data de vencimento e restaura visual padrão
+    if (mesSelect && !preserveMonth) {
+      ensureSelectHasMonthOption(mesSelect, currentMonth);
+      mesSelect.value = currentMonth;
+    }
+    if (dataInput) {
+      dataInput.readOnly = false;
+      dataInput.tabIndex = 0;
+      dataInput.classList.remove('bg-indigo-50/70', 'border-indigo-200', 'text-indigo-900', 'pointer-events-none', 'select-none');
+      dataInput.classList.add('bg-slate-50', 'border-slate-200', 'text-slate-800');
+      if (!preserveDate) {
+        dataInput.value = defaultNonCardDueDate;
+      }
+    }
+    if (mesSelect) {
+      mesSelect.classList.remove('bg-indigo-50/60', 'border-indigo-200', 'text-indigo-900', 'font-semibold');
+      mesSelect.classList.add('bg-slate-50', 'border-slate-200');
+    }
+    if (dataBadge) dataBadge.classList.add('hidden');
+    if (mesBadge) mesBadge.classList.add('hidden');
+
+    if (instGroup) {
+      instGroup.classList.remove('bg-indigo-50/60', 'border-indigo-200');
+      instGroup.classList.add('bg-slate-50', 'border-slate-200');
+    }
+    if (instIcon) {
+      instIcon.className = 'fa-solid fa-calendar-days text-emerald-600';
+    }
+    if (instCardBadge) instCardBadge.classList.add('hidden');
+
+    if (payHint) {
+      payHint.className = 'text-[11px] text-slate-400 mt-1';
+      payHint.innerHTML = 'Apenas cartões com status <strong>Ativo</strong> aparecem nesta lista.';
+    }
+  }
+
+  const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value;
+  if (tipo === 'terceiros') {
+    populateTerceiroCardOptions(document.getElementById('tx-terceiro-cartao')?.value);
+  }
+  updateInstallmentPreview();
+}
+
+window.onTxPaymentMethodChange = function() {
+  const txId = document.getElementById('tx-id')?.value;
+  const card = getTxSelectedCard();
+  syncTxCardFieldsUI(card, {
+    preserveMonth: !!txId,
+    preserveDate: false
+  });
+};
+
 window.onTxMonthChange = function() {
   const mesSelect = document.getElementById('tx-mes');
   const dataInput = document.getElementById('tx-data');
   const txId = document.getElementById('tx-id')?.value;
+  const card = getTxSelectedCard();
+
+  if (card && mesSelect && dataInput) {
+    // Quando for cartão, a data de vencimento acompanha o dia de vencimento do cartão no mês escolhido
+    dataInput.value = buildDateForMonth(mesSelect.value, card.diaVencimento || 10);
+    syncTxCardFieldsUI(card, { preserveMonth: true, preserveDate: true });
+    return;
+  }
+
   if (mesSelect && dataInput && !txId) {
     const currentDay = dataInput.value && dataInput.value.includes('-')
       ? parseInt(dataInput.value.split('-')[2], 10)
@@ -13300,11 +14558,16 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
   const modal = document.getElementById('modal-transaction');
   const title = document.getElementById('transaction-modal-title');
   const form = modal.querySelector('form');
+  updatePaymentMethodDropdowns();
   form.reset();
 
   document.getElementById('tx-id').value = '';
   const targetMonth = (prefill && prefill.mes) ? prefill.mes : currentMonth;
-  document.getElementById('tx-mes').value = targetMonth;
+  const mesSelect = document.getElementById('tx-mes');
+  if (mesSelect) {
+    ensureSelectHasMonthOption(mesSelect, targetMonth);
+    mesSelect.value = targetMonth;
+  }
   document.getElementById('tx-parcelas').value = (prefill && prefill.parcelas) ? prefill.parcelas : '1';
 
   const today = new Date();
@@ -13321,12 +14584,30 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
     if (tx) {
       document.getElementById('tx-id').value = tx.id;
       document.getElementById('tx-valor').value = formatInputDecimalBR(tx.valor);
-      document.getElementById('tx-mes').value = tx.mes || currentMonth;
+      const txMes = tx.mes || currentMonth;
+      if (mesSelect) {
+        ensureSelectHasMonthOption(mesSelect, txMes);
+        mesSelect.value = txMes;
+      }
       if (dataInput) dataInput.value = getTransactionDueDate(tx);
       document.getElementById('tx-descricao').value = tx.descricao;
       document.getElementById('tx-categoria').value = tx.categoria;
       document.getElementById('tx-responsavel').value = tx.responsavel || 'Casa';
-      document.getElementById('tx-formapagamento').value = tx.formaPagamento;
+
+      const paySelect = document.getElementById('tx-formapagamento');
+      if (paySelect) {
+        // Caso o lançamento pertença a um cartão pausado, garante a opção disponível durante a edição
+        if (tx.formaPagamento && !Array.from(paySelect.options).some((o) => o.value === tx.formaPagamento)) {
+          const pausedCard = (dbState?.cards || []).find((c) => c.id === tx.formaPagamento);
+          if (pausedCard) {
+            const opt = document.createElement('option');
+            opt.value = pausedCard.id;
+            opt.textContent = `🔒 ${pausedCard.nome} (${pausedCard.titular} • Pausado)`;
+            paySelect.appendChild(opt);
+          }
+        }
+        paySelect.value = tx.formaPagamento;
+      }
 
       const radios = form.querySelectorAll('input[name="tx-tipo"]');
       radios.forEach((r) => { if (r.value === tx.tipo) r.checked = true; });
@@ -13346,6 +14627,9 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
 
       // Desabilita parcelamento em edição
       document.getElementById('tx-installment-group').classList.add('hidden');
+      syncTxCardFieldsUI(getTxSelectedCard(), { preserveMonth: true, preserveDate: true });
+      populateTxReserveOptions(tx.reserveId || PRIMARY_RESERVE_ID);
+      onTxCategoryChange();
     }
   } else {
     title.textContent = 'Novo Lançamento';
@@ -13374,11 +14658,44 @@ function openTransactionModal(defaultType = null, txIdToEdit = null, prefill = n
       if (prefill.responsavel) document.getElementById('tx-responsavel').value = prefill.responsavel;
       if (prefill.formaPagamento) document.getElementById('tx-formapagamento').value = prefill.formaPagamento;
     }
+
+    populateTxReserveOptions(prefill?.reserveId || selectedReserveId || PRIMARY_RESERVE_ID);
+    onTxCategoryChange();
+
+    syncTxCardFieldsUI(getTxSelectedCard(), {
+      preserveMonth: !!(prefill && prefill.mes),
+      preserveDate: !!(prefill && prefill.data)
+    });
   }
 
   updateInstallmentPreview();
   modal.classList.remove('hidden');
 }
+
+function populateTxReserveOptions(selectedId = PRIMARY_RESERVE_ID) {
+  const sel = document.getElementById('tx-reserve-id');
+  if (!sel) return;
+  const list = getReservesList();
+  sel.innerHTML = list.map((r) => `<option value="${r.id}">${escapeHTML(r.icon)} ${escapeHTML(r.name)}</option>`).join('');
+  if (list.some((r) => r.id === selectedId)) sel.value = selectedId;
+  else if (list[0]) sel.value = list[0].id;
+}
+
+window.onTxCategoryChange = function() {
+  const cat = document.getElementById('tx-categoria')?.value || '';
+  const group = document.getElementById('tx-reserve-group');
+  if (!group) return;
+  const list = getReservesList();
+  if (isEmergencyCategory(cat) && list.length > 1) {
+    const sel = document.getElementById('tx-reserve-id');
+    if (sel && sel.options.length !== list.length) {
+      populateTxReserveOptions(selectedReserveId || PRIMARY_RESERVE_ID);
+    }
+    group.classList.remove('hidden');
+  } else {
+    group.classList.add('hidden');
+  }
+};
 
 function closeTransactionModal() {
   document.getElementById('modal-transaction').classList.add('hidden');
@@ -13387,6 +14704,7 @@ function closeTransactionModal() {
 function onTxTypeChange(type, isEditing = false) {
   const catSelect = document.getElementById('tx-categoria');
   const installmentGroup = document.getElementById('tx-installment-group');
+  const parcelasSelect = document.getElementById('tx-parcelas');
   const terceiroOptions = document.getElementById('tx-terceiro-options');
   const paidLabel = document.getElementById('tx-status-paid-label');
   const respSelect = document.getElementById('tx-responsavel');
@@ -13417,6 +14735,12 @@ function onTxTypeChange(type, isEditing = false) {
         if (Array.from(catSelect.options).some((o) => o.value === preferredSalary)) {
           catSelect.value = preferredSalary;
         }
+        if (parcelasSelect) parcelasSelect.value = '1';
+        if (getTxSelectedCard()) {
+          const paySelect = document.getElementById('tx-formapagamento');
+          if (paySelect) paySelect.value = 'pix';
+          syncTxCardFieldsUI(null, { preserveMonth: false, preserveDate: false });
+        }
       }
       if (installmentGroup) installmentGroup.classList.add('hidden');
     } else {
@@ -13432,6 +14756,8 @@ function onTxTypeChange(type, isEditing = false) {
       }
     }
   }
+  onTxCategoryChange();
+  updateInstallmentPreview();
 }
 
 function updateInstallmentPreview() {
@@ -13440,22 +14766,34 @@ function updateInstallmentPreview() {
   const preview = document.getElementById('tx-installment-preview');
   if (!preview) return;
 
+  const startMonth = document.getElementById('tx-mes')?.value || currentMonth;
+  const startObj = buildMonthObject(startMonth);
+  const startShort = startObj ? startObj.short : startMonth;
+  const card = getTxSelectedCard();
+  const tipo = document.querySelector('input[name="tx-tipo"]:checked')?.value || 'despesa';
+  const dueDateVal = document.getElementById('tx-data')?.value || buildDateForMonth(startMonth, card?.diaVencimento || 10);
+
   if (qty <= 1) {
-    preview.textContent = 'Lançamento único no mês selecionado.';
+    if (card && tipo === 'despesa') {
+      const valChunk = valTotal > 0 ? `<strong>1x de ${formatBRL(valTotal)}</strong>` : 'o lançamento';
+      preview.innerHTML = `Será adicionado ${valChunk} na fatura do <strong>${escapeHTML(card.nome)}</strong> em <strong>${startShort}</strong> (venc. ${formatDateBr(dueDateVal)}).`;
+    } else {
+      preview.textContent = 'Lançamento único no mês selecionado.';
+    }
     return;
   }
 
-  const startMonth = document.getElementById('tx-mes')?.value || currentMonth;
-  const startIdx = MONTHS_LIST.findIndex((m) => m.id === startMonth);
-  const parcelVal = valTotal > 0 ? (valTotal / qty).toFixed(2) : '0.00';
+  const endMonth = computeOffsetMonthId(startMonth, qty - 1);
+  const endObj = buildMonthObject(endMonth);
+  const endShort = endObj ? endObj.short : endMonth;
+  const parcelVal = valTotal > 0 ? Math.round((valTotal / qty) * 100) / 100 : 0;
 
-  let monthsText = '';
-  if (startIdx >= 0) {
-    const endIdx = Math.min(startIdx + qty - 1, MONTHS_LIST.length - 1);
-    monthsText = `de ${MONTHS_LIST[startIdx].short} até ${MONTHS_LIST[endIdx].short}`;
+  if (card && tipo === 'despesa') {
+    const dueDayText = card.diaVencimento ? `, venc. todo dia ${card.diaVencimento}` : '';
+    preview.innerHTML = `Serão adicionadas <strong>${qty} parcelas de ${formatBRL(parcelVal)}</strong> na fatura do <strong>${escapeHTML(card.nome)}</strong> (de <strong>${startShort}</strong> até <strong>${endShort}</strong>${dueDayText}).`;
+  } else {
+    preview.innerHTML = `Serão geradas <strong>${qty} parcelas de ${formatBRL(parcelVal)}</strong> (de <strong>${startShort}</strong> até <strong>${endShort}</strong>).`;
   }
-
-  preview.textContent = `Serão geradas ${qty} parcelas de ${formatBRL(parcelVal)} (${monthsText}).`;
 }
 
 // Ouvinte para atualizar preview de parcelas ao digitar o valor
@@ -13560,12 +14898,16 @@ function handleSaveTransaction(e) {
   const status = document.querySelector('input[name="tx-status"]:checked')?.value || 'pendente';
   const valorTotal = parseDecimalBR(document.getElementById('tx-valor').value);
   const mesInicial = document.getElementById('tx-mes').value;
-  const dataVencimento = document.getElementById('tx-data')?.value || buildDateForMonth(mesInicial, 10);
+  const rawDataVencimento = document.getElementById('tx-data')?.value || buildDateForMonth(mesInicial, 10);
   const descricao = document.getElementById('tx-descricao').value.trim();
   const categoria = document.getElementById('tx-categoria').value;
   const responsavel = document.getElementById('tx-responsavel').value;
   const formaPagamento = document.getElementById('tx-formapagamento').value;
-  const parcelas = parseInt(document.getElementById('tx-parcelas').value || '1', 10);
+  const selectedReserveForTx = isEmergencyCategory(categoria)
+    ? (document.getElementById('tx-reserve-id')?.value || PRIMARY_RESERVE_ID)
+    : null;
+  const parcelas = tipo === 'receita' ? 1 : Math.max(1, parseInt(document.getElementById('tx-parcelas').value || '1', 10));
+  const selectedCard = (dbState?.cards || []).find((c) => c.id === formaPagamento) || null;
 
   // Campos específicos de Terceiros
   let terceiroModo = null;
@@ -13589,7 +14931,12 @@ function handleSaveTransaction(e) {
     return;
   }
 
-  const dueDay = parseInt((dataVencimento || '2026-11-10').split('-')[2], 10) || 10;
+  // Se for cartão com dia de vencimento configurado, a data segue rigorosamente o vencimento do cartão
+  const parsedInputDay = parseInt((rawDataVencimento || '2026-11-10').split('-')[2], 10) || 10;
+  const dueDay = (selectedCard && selectedCard.diaVencimento) ? selectedCard.diaVencimento : parsedInputDay;
+  const dataVencimento = (selectedCard && selectedCard.diaVencimento)
+    ? buildDateForMonth(mesInicial, dueDay)
+    : rawDataVencimento;
 
   // Caso 1: Edição de Lançamento Existente
   if (txId) {
@@ -13610,7 +14957,8 @@ function handleSaveTransaction(e) {
         lancadoPor: currentUser,
         terceiroModo: tipo === 'terceiros' ? terceiroModo : null,
         terceiroCartaoId: tipo === 'terceiros' ? terceiroCartaoId : null,
-        terceiroCompraId: tipo === 'terceiros' ? terceiroCompraId : null
+        terceiroCompraId: tipo === 'terceiros' ? terceiroCompraId : null,
+        reserveId: selectedReserveForTx
       };
 
       // Se for uma conta fixa recorrente, pergunta se deseja replicar alterações para todos os meses
@@ -13632,6 +14980,8 @@ function handleSaveTransaction(e) {
         ...dbState.transactions[existingIdx],
         ...updatedFields
       };
+      ensureMonthsSetup();
+      initMonthsSelector();
       saveDatabase(currentUser);
       closeTransactionModal();
       showToast('Lançamento atualizado com sucesso!', 'success');
@@ -13639,10 +14989,13 @@ function handleSaveTransaction(e) {
     }
   }
 
-  // Caso 2: Novo Lançamento com Parcelamento Automático (1x a 12x)
+  // Caso 2: Novo Lançamento (À vista ou Parcelamento Automático — se cartão, entra direto na fatura do cartão especificado)
+  const baseTimestamp = Date.now();
+  const baseParcel = Math.round((valorTotal / parcelas) * 100) / 100;
+
   if (parcelas <= 1) {
     const newTx = {
-      id: 'tx_' + Date.now(),
+      id: (selectedCard && tipo === 'despesa' ? 'tx_card_' : 'tx_') + baseTimestamp,
       tipo,
       status,
       valor: valorTotal,
@@ -13662,17 +15015,24 @@ function handleSaveTransaction(e) {
       newTx.terceiroCartaoId = terceiroCartaoId;
       newTx.terceiroCompraId = terceiroCompraId;
     }
+    if (selectedReserveForTx) {
+      newTx.reserveId = selectedReserveForTx;
+    }
     dbState.transactions.push(newTx);
   } else {
-    const parcelaId = 'parc_' + Date.now();
-    const valorParcela = parseFloat((valorTotal / parcelas).toFixed(2));
+    const parcelaId = selectedCard
+      ? `parc_card_${selectedCard.id}_${baseTimestamp}`
+      : `parc_${baseTimestamp}`;
 
     for (let i = 0; i < parcelas; i++) {
       const targetMonth = getNextMonthString(mesInicial, i);
       const targetDueDate = buildDateForMonth(targetMonth, dueDay);
+      const valorParcela = i === parcelas - 1
+        ? Math.round((valorTotal - baseParcel * (parcelas - 1)) * 100) / 100
+        : baseParcel;
 
       const pTx = {
-        id: `tx_${Date.now()}_${i + 1}`,
+        id: `${selectedCard && tipo === 'despesa' ? 'tx_card' : 'tx'}_${baseTimestamp}_${i + 1}`,
         tipo,
         status: i === 0 ? status : 'pendente',
         valor: valorParcela,
@@ -13693,13 +15053,30 @@ function handleSaveTransaction(e) {
         pTx.terceiroCartaoId = terceiroCartaoId;
         pTx.terceiroCompraId = i === 0 ? terceiroCompraId : null;
       }
+      if (selectedReserveForTx) {
+        pTx.reserveId = selectedReserveForTx;
+      }
       dbState.transactions.push(pTx);
     }
   }
 
+  ensureMonthsSetup();
+  initMonthsSelector();
   saveDatabase(currentUser);
   closeTransactionModal();
-  showToast(parcelas > 1 ? `${parcelas} parcelas projetadas com sucesso!` : 'Lançamento salvo com sucesso!', 'success');
+
+  if (selectedCard && tipo === 'despesa') {
+    const startObj = buildMonthObject(mesInicial);
+    const startShort = startObj ? startObj.short : mesInicial;
+    showToast(
+      parcelas > 1
+        ? `${parcelas} parcelas de ${formatBRL(baseParcel)} adicionadas na fatura do ${selectedCard.nome} a partir de ${startShort}! 💳`
+        : `Lançamento adicionado na fatura do ${selectedCard.nome} (${startShort})! 💳`,
+      'success'
+    );
+  } else {
+    showToast(parcelas > 1 ? `${parcelas} parcelas projetadas com sucesso!` : 'Lançamento salvo com sucesso!', 'success');
+  }
 }
 
 function confirmDeleteTransaction(txId) {
@@ -14106,6 +15483,26 @@ function exportToExcel() {
 
     const wsCartoes = XLSX.utils.json_to_sheet(rawCartoes);
     XLSX.utils.book_append_sheet(wb, wsCartoes, 'Cartoes_e_Dividas');
+
+    // ---------------------------------------------------------
+    // ABA 4: Reservas_e_Metas
+    // ---------------------------------------------------------
+    const reservesOverview = getAllReservesOverview(currentMonth);
+    const rawReservas = reservesOverview.reserves.map((item) => ({
+      'Nome da Reserva': item.reserve.name,
+      'Principal': item.reserve.isPrimary ? 'Sim' : 'Não',
+      'Guardado (R$)': item.totalSaved,
+      'Meta / Valor Esperado (R$)': item.goalAmount,
+      'Progresso (%)': item.progressPercent,
+      'Falta p/ Meta (R$)': item.deadline.remainingAmount,
+      'Data Alvo': item.deadline.hasTargetDate ? item.deadline.targetDateBr : 'Sem data',
+      'Status Prazo': item.deadline.timeLeftLabel,
+      'Aporte Necessário/Mês (R$)': item.deadline.hasTargetDate ? item.deadline.requiredMonthly : item.suggested,
+      'Sugerido Mensal (R$)': item.suggested,
+      'Onde Está Guardado': item.reserve.yieldLabel
+    }));
+    const wsReservas = XLSX.utils.json_to_sheet(rawReservas);
+    XLSX.utils.book_append_sheet(wb, wsReservas, 'Reservas_e_Metas');
 
     // Baixa o arquivo Excel
     const fileName = `Financas_Casal_Gatos_${currentMonth}.xlsx`;
@@ -14590,6 +15987,7 @@ function getLiveFinancialContext() {
     .map(([cat, val]) => `${cat} (${formatBRL(val)})`);
 
   const emg = getEmergencyFundSummary(currentMonth);
+  const reservesOverview = emg.overview || getAllReservesOverview(currentMonth);
 
   return {
     monthLabel,
@@ -14598,8 +15996,9 @@ function getLiveFinancialContext() {
     cartoesAtivosMes,
     saldoLivre,
     totalCofre,
-    reservaEmergenciaTotal: emg.totalSaved,
-    reservaEmergenciaMeta: emg.goalAmount,
+    reservaEmergenciaTotal: reservesOverview.totalSavedAll,
+    reservaEmergenciaMeta: reservesOverview.totalGoalAll,
+    reservasDetalhes: reservesOverview.reserves.map((s) => `${s.reserve.name}: ${formatBRL(s.totalSaved)}/${formatBRL(s.goalAmount)}${s.deadline.hasTargetDate ? ` (meta até ${s.deadline.targetDateBr})` : ''}`),
     gastosGatos,
     topCategorias,
     cartoesAtivosNomes: activeCards.map((c) => `${c.nome} (${c.titular})`),
