@@ -1,9 +1,9 @@
-const CACHE_NAME = 'financas-casal-v32';
+const CACHE_NAME = 'financas-casal-v33';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js?v=32',
-  './styles.css?v=32',
+  './app.js?v=33',
+  './styles.css?v=33',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

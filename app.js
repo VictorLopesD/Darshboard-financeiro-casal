@@ -9470,11 +9470,23 @@ function renderDashboardTab() {
       : `Pago: ${formatBRL(cPago)} | A pagar: ${formatBRL(cPend)}`;
   }
 
-  // Calcula Saldo Real Atual (o que já foi RECEBIDO menos o que já foi PAGO no mês)
+  // Calcula Saldo Livre em Conta Hoje (Entradas Recebidas - Gastos Pagos - Reservas Guardadas)
   const paymentSnapshot = getMonthPaymentItems(currentMonth);
   const despesasPagasMes = Math.round(
     paymentSnapshot.items.reduce((acc, item) => acc + (item.paidAmount || 0), 0) * 100
   ) / 100;
+  const reservasPagasList = monthTxs.filter(
+    (tx) => tx.tipo === 'despesa' && isEmergencyCategory(tx.categoria) && (tx.status === 'pago' || tx.status === 'recebido')
+  );
+  const reservasPagasMes = Math.round(
+    reservasPagasList.reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0) * 100
+  ) / 100;
+  const reservasPendentesMes = Math.round(
+    monthTxs
+      .filter((tx) => tx.tipo === 'despesa' && isEmergencyCategory(tx.categoria) && tx.status !== 'pago' && tx.status !== 'recebido')
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0) * 100
+  ) / 100;
+  const gastosPagosSemReserva = Math.max(0, Math.round((despesasPagasMes - reservasPagasMes) * 100) / 100);
   const saldoEmCaixa = Math.round((receitaRecebida - despesasPagasMes) * 100) / 100;
 
   const saldoLivreEl = document.getElementById('kpi-saldo-livre');
@@ -9483,7 +9495,7 @@ function renderDashboardTab() {
   const saldoLivreHint = document.getElementById('kpi-saldo-livre-hint');
   const saldoLivreIcon = document.getElementById('kpi-saldo-livre-icon');
 
-  // Valor principal acima (grande): Recebido - Já Pago
+  // Valor principal acima (grande): Saldo em Conta (Entradas - Gastos Pagos - Reservas)
   if (saldoLivreEl) {
     saldoLivreEl.textContent = formatBRL(saldoEmCaixa);
     saldoLivreEl.className = saldoEmCaixa >= 0
@@ -9491,7 +9503,7 @@ function renderDashboardTab() {
       : 'text-xl sm:text-2xl font-extrabold font-display text-rose-600 truncate';
   }
   if (saldoCaixaLabelEl) {
-    saldoCaixaLabelEl.textContent = 'Recebido - Pago';
+    saldoCaixaLabelEl.textContent = 'Na conta hoje';
     saldoCaixaLabelEl.className = saldoEmCaixa >= 0
       ? 'block text-[10px] font-bold uppercase tracking-wider text-emerald-600/80'
       : 'block text-[10px] font-bold uppercase tracking-wider text-rose-500/90';
@@ -9601,24 +9613,56 @@ function renderDashboardTab() {
     }
   }
 
-  // 2.5 BANNER DE PREVISÃO MENSAL: POSITIVO VS COBERTO PELA RESERVA VS NEGATIVO
+  // 2.5 BANNER PRINCIPAL: SALDO LIVRE EM CONTA + PREVISÃO FINAL DO MÊS
   const bannerEl = document.getElementById('dashboard-projection-banner');
   if (bannerEl) {
     const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
     const monthLabel = monthObj ? monthObj.label : currentMonth;
 
-    const despesasPagas = monthTxs
-      .filter((tx) => tx.tipo === 'despesa' && (tx.status === 'pago' || tx.status === 'recebido'))
-      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
-    const despesasPendentes = Math.max(0, despesasTotal - despesasPagas);
+    const despesasPendentes = Math.max(0, Math.round((despesasTotal - despesasPagasMes) * 100) / 100);
 
     const despesasTxList = monthTxs.filter((tx) => tx.tipo === 'despesa');
-    const pagasCount = despesasTxList.filter((tx) => tx.status === 'pago' || tx.status === 'recebido').length;
+    const gastosPagosSemResCount = despesasTxList.filter(
+      (tx) => !isEmergencyCategory(tx.categoria) && (tx.status === 'pago' || tx.status === 'recebido')
+    ).length;
     const pendentesCount = despesasTxList.filter((tx) => tx.status !== 'pago' && tx.status !== 'recebido').length;
     const atrasadasCount = despesasTxList.filter((tx) => getTransactionStatusInfo(tx).statusKey === 'atrasado').length;
 
     const isCobertoPelaReserva = saldoProprio < 0 && usadoDaReserva > 0 && saldoLivre >= 0;
     const isPositivo = saldoLivre >= 0;
+    const isCaixaPositivo = saldoEmCaixa >= 0;
+    const caixaSign = saldoEmCaixa > 0 ? '+ ' : (saldoEmCaixa < 0 ? '- ' : '');
+    const caixaValColor = isCaixaPositivo ? 'text-emerald-400' : 'text-rose-400';
+    const prevSign = saldoLivre > 0 ? '+ ' : (saldoLivre < 0 ? '- ' : '');
+    const prevBadgeClass = isPositivo
+      ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30'
+      : 'bg-rose-500/20 text-rose-200 border-rose-400/40';
+
+    const reguaHtml = `
+      <!-- Régua de Composição: Entradas - Gastos Pagos - Reservas | Pendentes -->
+      <div class="pt-1 flex items-center gap-2 sm:gap-3 text-[11px] sm:text-xs text-slate-300 flex-wrap">
+        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Entradas: <strong class="text-emerald-300">${formatBRL(receitaRecebida)}</strong></span>
+        </div>
+        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+          <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+          <span>Gastos Pagos: <strong class="text-white">${formatBRL(gastosPagosSemReserva)}</strong> (${gastosPagosSemResCount})</span>
+        </div>
+        <button type="button" onclick="switchTab('emergency')" class="flex items-center gap-1.5 bg-teal-500/15 hover:bg-teal-500/25 px-2.5 py-1 rounded-lg border border-teal-400/25 transition cursor-pointer" title="Ver aba Reservas">
+          <span class="w-2 h-2 rounded-full bg-teal-300"></span>
+          <span>Reservas: <strong class="text-teal-200">${formatBRL(reservasPagasMes)}</strong>${reservasPendentesMes > 0 ? ` <span class="text-[10px] text-amber-300">(+${formatBRL(reservasPendentesMes)} pend.)</span>` : ''}</span>
+        </button>
+        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span>A Pagar: <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
+        </div>
+        <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span>A Receber: <strong class="text-slate-200">${formatBRL(receitaAReceber)}</strong></span>
+        </div>
+      </div>
+    `;
 
     if (isCobertoPelaReserva) {
       bannerEl.innerHTML = `
@@ -9634,31 +9678,21 @@ function renderDashboardTab() {
                 <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
               </div>
 
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <span class="text-sm sm:text-base text-slate-300 font-medium">Usado do Acumulado na Receita:</span>
-                <span class="text-xl sm:text-3xl font-black font-display text-indigo-300 tracking-tight">
-                  + ${formatBRL(usadoDaReserva)}
+              <div class="flex items-baseline gap-2.5 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Saldo Livre em Conta:</span>
+                <span class="text-2xl sm:text-3xl font-black font-display ${caixaValColor} tracking-tight">
+                  ${caixaSign}${formatBRL(Math.abs(saldoEmCaixa))}
+                </span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold border bg-indigo-500/20 text-indigo-200 border-indigo-400/30">
+                  Usado do acumulado: + ${formatBRL(usadoDaReserva)}
                 </span>
               </div>
 
               <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Os gastos do mês (<strong>${formatBRL(despesasTotal)}</strong>) superaram a receita própria (<strong>${formatBRL(receitaPropria)}</strong>) em <strong>${formatBRL(Math.abs(saldoProprio))}</strong>, mas o seu <strong>Saldo Livre Acumulado</strong> entrou automaticamente na receita para pagar todas as contas! Ainda restam <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong> acumulados para o próximo mês.
+                Valor disponível hoje na conta após descontar gastos pagos (<strong>${formatBRL(gastosPagosSemReserva)}</strong>) e reservas (<strong>${formatBRL(reservasPagasMes)}</strong>) das entradas recebidas (<strong>${formatBRL(receitaRecebida)}</strong>). No fechamento do mês, o acumulado cobre o déficit e ainda restam <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong>.
               </p>
 
-              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
-                  <span>Receita Efetiva: <strong class="text-white">${formatBRL(receitaEfetiva)}</strong></span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>Reserva Restante: <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong></span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-                  <span>A Pagar: <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
-                </div>
-              </div>
+              ${reguaHtml}
             </div>
 
             <div class="flex sm:flex-col items-stretch gap-2 flex-shrink-0 pt-2 md:pt-0">
@@ -9698,39 +9732,22 @@ function renderDashboardTab() {
                 ` : ''}
               </div>
 
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <span class="text-sm sm:text-base text-slate-300 font-medium">Balanço Livre Previsto:</span>
-                <span class="text-xl sm:text-3xl font-black font-display text-emerald-400 tracking-tight">
-                  + ${formatBRL(saldoLivre)}
+              <div class="flex items-baseline gap-2.5 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Saldo Livre em Conta:</span>
+                <span class="text-2xl sm:text-3xl font-black font-display ${caixaValColor} tracking-tight">
+                  ${caixaSign}${formatBRL(Math.abs(saldoEmCaixa))}
+                </span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold border ${prevBadgeClass}">
+                  Previsão final: ${prevSign}${formatBRL(Math.abs(saldoLivre))}
                 </span>
               </div>
 
               <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                As receitas esperadas superam todas as despesas em <strong>${formatBRL(saldoLivre)}</strong>. 
-                ${(cum.enabled && !cum.isBeforeStart)
-                  ? `Com a reserva acumulada dos meses anteriores (${formatBRL(saldoAcumuladoAnterior)}), o total acumulado vai para <strong class="text-emerald-300">${formatBRL(saldoAcumuladoFinal)}</strong>.`
-                  : `Mesmo pagando todas as contas previstas (${formatBRL(despesasTotal)}), sobrará margem positiva para a reserva ou o cofre de dívidas.`}
+                O que está livre na conta hoje: <strong>${formatBRL(receitaRecebida)}</strong> recebidos menos <strong>${formatBRL(gastosPagosSemReserva)}</strong> em gastos pagos e <strong>${formatBRL(reservasPagasMes)}</strong> guardados em reservas.
+                Quando entrar o restante (<strong>${formatBRL(receitaAReceber)}</strong>) e quitar o pendente (<strong>${formatBRL(despesasPendentes)}</strong>), o mês fecha em <strong class="text-emerald-300">${prevSign}${formatBRL(Math.abs(saldoLivre))}</strong>.
               </p>
 
-              <!-- Régua de Status de Contas -->
-              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>Já Pago: <strong class="text-white">${formatBRL(despesasPagas)}</strong> (${pagasCount})</span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-                  <span>A Pagar (Pendente): <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>Recebido: <strong class="text-emerald-300">${formatBRL(receitaRecebida)}</strong></span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-                  <span>A Receber: <strong class="text-slate-300">${formatBRL(receitaAReceber)}</strong></span>
-                </div>
-              </div>
+              ${reguaHtml}
             </div>
 
             <!-- Botões de Ação Rápida -->
@@ -9762,29 +9779,21 @@ function renderDashboardTab() {
                 <span class="text-xs text-slate-300 font-semibold px-2.5 py-0.5 rounded-md bg-white/10">${monthLabel}</span>
               </div>
 
-              <div class="flex items-baseline gap-2 flex-wrap">
-                <span class="text-sm sm:text-base text-slate-300 font-medium">Déficit Projetado:</span>
-                <span class="text-xl sm:text-3xl font-black font-display text-rose-400 tracking-tight">
-                  - ${formatBRL(deficit)}
+              <div class="flex items-baseline gap-2.5 flex-wrap">
+                <span class="text-sm sm:text-base text-slate-300 font-medium">Saldo Livre em Conta:</span>
+                <span class="text-2xl sm:text-3xl font-black font-display ${caixaValColor} tracking-tight">
+                  ${caixaSign}${formatBRL(Math.abs(saldoEmCaixa))}
+                </span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold border bg-rose-500/20 text-rose-200 border-rose-400/40">
+                  Previsão final: - ${formatBRL(deficit)}
                 </span>
               </div>
 
               <p class="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                As despesas previstas (<strong>${formatBRL(despesasTotal)}</strong>) superam a receita esperada (<strong>${formatBRL(receitaLiquidaReal)}</strong>${usadoDaReserva > 0 ? `, já incluindo ${formatBRL(usadoDaReserva)} do acumulado` : ''}). 
-                É necessário renegociar faturas, adiar compras ou cortar gastos variáveis antes do fechamento deste mês.
+                Hoje na conta há <strong>${formatBRL(saldoEmCaixa)}</strong> (após <strong>${formatBRL(gastosPagosSemReserva)}</strong> em gastos e <strong>${formatBRL(reservasPagasMes)}</strong> em reservas), mas considerando todas as contas previstas (<strong>${formatBRL(despesasTotal)}</strong>) vs receitas (<strong>${formatBRL(receitaLiquidaReal)}</strong>), o fechamento projeta déficit de <strong class="text-rose-300">${formatBRL(deficit)}</strong>.
               </p>
 
-              <!-- Régua de Status de Contas -->
-              <div class="pt-1 flex items-center gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-300 flex-wrap">
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>Já Pago: <strong class="text-white">${formatBRL(despesasPagas)}</strong></span>
-                </div>
-                <div class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                  <span class="w-2 h-2 rounded-full bg-rose-400"></span>
-                  <span>A Pagar (Pendente): <strong class="text-white">${formatBRL(despesasPendentes)}</strong> (${pendentesCount})</span>
-                </div>
-              </div>
+              ${reguaHtml}
             </div>
 
             <!-- Botões de Ação Rápida -->
