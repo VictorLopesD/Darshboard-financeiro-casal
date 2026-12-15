@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=31">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -2464,7 +2464,7 @@
         <!-- Valor, Data de Vencimento & Mês de Referência -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Valor (R$)</label>
+            <label id="tx-valor-label" class="block text-xs font-semibold text-slate-600 mb-1">Valor (R$)</label>
             <div class="relative">
               <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
                 R$
@@ -2492,15 +2492,28 @@
           </div>
         </div>
 
-        <!-- Parcelamento Automático -->
-        <div id="tx-installment-group" class="p-3 bg-slate-50 border border-slate-200 rounded-2xl transition-colors">
-          <div class="flex items-center justify-between gap-2 mb-1.5">
-            <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5 min-w-0">
+        <!-- Separação: Valor Recorrente vs Parcelamento (1x até 36x) -->
+        <div id="tx-installment-group" class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl transition-colors space-y-2.5">
+          <!-- Caixa de Seleção: Valor Recorrente -->
+          <label for="tx-recorrente" class="flex items-center justify-between gap-2 cursor-pointer select-none pb-2.5 border-b border-slate-200/80">
+            <span class="flex items-center gap-2 min-w-0">
+              <input type="checkbox" id="tx-recorrente" onchange="onTxRecorrenteToggle()" class="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300 cursor-pointer shrink-0">
+              <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                <i class="fa-solid fa-arrows-rotate text-teal-600"></i>
+                <span>Valor recorrente</span>
+              </span>
+            </span>
+            <span id="tx-mode-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 text-slate-600 shrink-0">Parcelado / Único</span>
+          </label>
+
+          <!-- Campo de Parcelas (exibido quando Valor Recorrente está DESATIVADO) -->
+          <div id="tx-parcelado-fields" class="flex items-center justify-between gap-2">
+            <label for="tx-parcelas" class="text-xs font-bold text-slate-700 flex items-center gap-1.5 min-w-0">
               <i id="tx-installment-icon" class="fa-solid fa-calendar-days text-emerald-600"></i>
-              <span class="truncate">Parcelamento</span>
+              <span class="truncate">Parcelas (1x até 36x)</span>
               <span id="tx-installment-card-badge" class="hidden px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold truncate"></span>
             </label>
-            <select id="tx-parcelas" onchange="updateInstallmentPreview()" class="py-1 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 shrink-0">
+            <select id="tx-parcelas" onchange="updateInstallmentPreview()" class="py-1.5 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 shrink-0">
               <option value="1">1x (À vista)</option>
               <option value="2">2x</option>
               <option value="3">3x</option>
@@ -2513,13 +2526,69 @@
               <option value="10">10x</option>
               <option value="11">11x</option>
               <option value="12">12x</option>
+              <option value="13">13x</option>
               <option value="14">14x</option>
               <option value="15">15x</option>
+              <option value="16">16x</option>
+              <option value="17">17x</option>
               <option value="18">18x</option>
+              <option value="19">19x</option>
+              <option value="20">20x</option>
+              <option value="21">21x</option>
+              <option value="22">22x</option>
+              <option value="23">23x</option>
               <option value="24">24x</option>
+              <option value="25">25x</option>
+              <option value="26">26x</option>
+              <option value="27">27x</option>
+              <option value="28">28x</option>
+              <option value="29">29x</option>
+              <option value="30">30x</option>
+              <option value="31">31x</option>
+              <option value="32">32x</option>
+              <option value="33">33x</option>
+              <option value="34">34x</option>
+              <option value="35">35x</option>
               <option value="36">36x</option>
             </select>
           </div>
+
+          <!-- Campo de Mês e Ano (exibido quando Valor Recorrente está ATIVO) -->
+          <div id="tx-recorrente-fields" class="hidden space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-teal-900 flex items-center gap-1.5 min-w-0">
+                <i class="fa-solid fa-calendar-check text-teal-600"></i>
+                <span class="truncate">Repetir mensalmente até</span>
+              </span>
+              <span id="tx-recorrente-card-badge" class="hidden px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold truncate"></span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="tx-recorrente-mes" class="block text-[11px] font-semibold text-teal-800 mb-1">Mês final</label>
+                <select id="tx-recorrente-mes" onchange="updateInstallmentPreview()" class="w-full py-1.5 px-2.5 text-xs font-bold text-slate-800 bg-white border border-teal-200 rounded-xl outline-none focus:ring-2 focus:ring-teal-500">
+                  <option value="01">Janeiro</option>
+                  <option value="02">Fevereiro</option>
+                  <option value="03">Março</option>
+                  <option value="04">Abril</option>
+                  <option value="05">Maio</option>
+                  <option value="06">Junho</option>
+                  <option value="07">Julho</option>
+                  <option value="08">Agosto</option>
+                  <option value="09">Setembro</option>
+                  <option value="10">Outubro</option>
+                  <option value="11">Novembro</option>
+                  <option value="12" selected>Dezembro</option>
+                </select>
+              </div>
+              <div>
+                <label for="tx-recorrente-ano" class="block text-[11px] font-semibold text-teal-800 mb-1">Ano final</label>
+                <select id="tx-recorrente-ano" onchange="updateInstallmentPreview()" class="w-full py-1.5 px-2.5 text-xs font-bold text-slate-800 bg-white border border-teal-200 rounded-xl outline-none focus:ring-2 focus:ring-teal-500">
+                  <!-- Populated dynamically by JS -->
+                </select>
+              </div>
+            </div>
+          </div>
+
           <p id="tx-installment-preview" class="text-[11px] text-slate-500">
             Lançamento único no mês selecionado.
           </p>
@@ -2894,50 +2963,111 @@
           <input type="text" id="card-purchase-desc" placeholder="Ex: Supermercado do mês, Celular, Passagem..." required oninput="updateCardPurchasePreview()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
         </div>
 
-        <!-- Valores: Total, Parcelas e Valor da Parcela -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <!-- Valor Total -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Valor Total (R$)</label>
-            <div class="relative">
-              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
-                R$
+        <!-- Separação: Valor Recorrente vs Parcelado -->
+        <div id="card-purchase-mode-box" class="p-3 bg-slate-50 border border-slate-200 rounded-2xl transition-colors space-y-3">
+          <label for="card-purchase-recorrente" class="flex items-center justify-between gap-2 cursor-pointer select-none pb-2 border-b border-slate-200/80">
+            <span class="flex items-center gap-2 min-w-0">
+              <input type="checkbox" id="card-purchase-recorrente" onchange="onCardPurchaseRecorrenteToggle()" class="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300 cursor-pointer shrink-0">
+              <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                <i class="fa-solid fa-arrows-rotate text-teal-600"></i>
+                <span>Valor recorrente</span>
               </span>
-              <input type="number" step="0.01" min="0.01" id="card-purchase-total" placeholder="0,00" required oninput="onCardPurchaseTotalChange()" class="w-full pl-9 pr-2 py-2 text-sm font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+            </span>
+            <span id="card-purchase-mode-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 shrink-0">Parcelado (1x a 36x)</span>
+          </label>
+
+          <!-- Valores: Total / Mensal + (Parcelas OU Mês/Ano Recorrente) -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <!-- Valor Total ou Mensal -->
+            <div>
+              <label id="card-purchase-total-label" class="block text-xs font-semibold text-slate-700 mb-1">Valor Total (R$)</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
+                  R$
+                </span>
+                <input type="number" step="0.01" min="0.01" id="card-purchase-total" placeholder="0,00" required oninput="onCardPurchaseTotalChange()" class="w-full pl-9 pr-2 py-2 text-sm font-bold text-slate-800 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">
+              </div>
             </div>
-          </div>
 
-          <!-- Quantidade de Parcelas -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nº de Parcelas</label>
-            <select id="card-purchase-installments" required onchange="onCardPurchaseInstallmentsChange()" class="w-full py-2 px-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-800">
-              <option value="1">1x (À vista na fatura)</option>
-              <option value="2">2x</option>
-              <option value="3">3x</option>
-              <option value="4">4x</option>
-              <option value="5">5x</option>
-              <option value="6">6x</option>
-              <option value="7">7x</option>
-              <option value="8">8x</option>
-              <option value="9">9x</option>
-              <option value="10">10x</option>
-              <option value="11">11x</option>
-              <option value="12">12x</option>
-              <option value="14">14x</option>
-              <option value="18">18x</option>
-              <option value="24">24x</option>
-              <option value="36">36x</option>
-            </select>
-          </div>
+            <!-- Quantidade de Parcelas (1x até 36x - quando recorrente DESATIVADO) -->
+            <div id="card-purchase-installments-wrap">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nº de Parcelas</label>
+              <select id="card-purchase-installments" required onchange="onCardPurchaseInstallmentsChange()" class="w-full py-2 px-2.5 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-800">
+                <option value="1">1x (À vista na fatura)</option>
+                <option value="2">2x</option>
+                <option value="3">3x</option>
+                <option value="4">4x</option>
+                <option value="5">5x</option>
+                <option value="6">6x</option>
+                <option value="7">7x</option>
+                <option value="8">8x</option>
+                <option value="9">9x</option>
+                <option value="10">10x</option>
+                <option value="11">11x</option>
+                <option value="12">12x</option>
+                <option value="13">13x</option>
+                <option value="14">14x</option>
+                <option value="15">15x</option>
+                <option value="16">16x</option>
+                <option value="17">17x</option>
+                <option value="18">18x</option>
+                <option value="19">19x</option>
+                <option value="20">20x</option>
+                <option value="21">21x</option>
+                <option value="22">22x</option>
+                <option value="23">23x</option>
+                <option value="24">24x</option>
+                <option value="25">25x</option>
+                <option value="26">26x</option>
+                <option value="27">27x</option>
+                <option value="28">28x</option>
+                <option value="29">29x</option>
+                <option value="30">30x</option>
+                <option value="31">31x</option>
+                <option value="32">32x</option>
+                <option value="33">33x</option>
+                <option value="34">34x</option>
+                <option value="35">35x</option>
+                <option value="36">36x</option>
+              </select>
+            </div>
 
-          <!-- Valor da Parcela -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Valor da Parcela</label>
-            <div class="relative">
-              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
-                R$
-              </span>
-              <input type="number" step="0.01" min="0.01" id="card-purchase-installment-val" placeholder="0,00" required oninput="onCardPurchaseInstallmentValChange()" class="w-full pl-9 pr-2 py-2 text-sm font-bold text-indigo-700 bg-indigo-50/50 border border-indigo-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+            <!-- Valor da Parcela (quando recorrente DESATIVADO) -->
+            <div id="card-purchase-installment-val-wrap">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Valor da Parcela</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-bold text-xs">
+                  R$
+                </span>
+                <input type="number" step="0.01" min="0.01" id="card-purchase-installment-val" placeholder="0,00" required oninput="onCardPurchaseInstallmentValChange()" class="w-full pl-9 pr-2 py-2 text-sm font-bold text-indigo-700 bg-indigo-50/50 border border-indigo-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              </div>
+            </div>
+
+            <!-- Mês Final Recorrente (quando recorrente ATIVO) -->
+            <div id="card-purchase-rec-mes-wrap" class="hidden">
+              <label for="card-purchase-rec-mes" class="block text-xs font-semibold text-teal-800 mb-1">Repetir até (Mês)</label>
+              <select id="card-purchase-rec-mes" onchange="updateCardPurchasePreview()" class="w-full py-2 px-2.5 text-xs sm:text-sm font-bold text-slate-800 bg-white border border-teal-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none">
+                <option value="01">Janeiro</option>
+                <option value="02">Fevereiro</option>
+                <option value="03">Março</option>
+                <option value="04">Abril</option>
+                <option value="05">Maio</option>
+                <option value="06">Junho</option>
+                <option value="07">Julho</option>
+                <option value="08">Agosto</option>
+                <option value="09">Setembro</option>
+                <option value="10">Outubro</option>
+                <option value="11">Novembro</option>
+                <option value="12" selected>Dezembro</option>
+              </select>
+            </div>
+
+            <!-- Ano Final Recorrente (quando recorrente ATIVO) -->
+            <div id="card-purchase-rec-ano-wrap" class="hidden">
+              <label for="card-purchase-rec-ano" class="block text-xs font-semibold text-teal-800 mb-1">Repetir até (Ano)</label>
+              <select id="card-purchase-rec-ano" onchange="updateCardPurchasePreview()" class="w-full py-2 px-2.5 text-xs sm:text-sm font-bold text-slate-800 bg-white border border-teal-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none">
+                <!-- Populated dynamically by JS -->
+              </select>
             </div>
           </div>
         </div>
@@ -2945,8 +3075,8 @@
         <!-- Mês de Início e Data da Compra -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Mês de Início da 1ª Parcela</label>
-            <select id="card-purchase-start-month" required onchange="updateCardPurchasePreview()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-semibold text-slate-800">
+            <label id="card-purchase-start-month-label" class="block text-xs font-semibold text-slate-700 mb-1">Mês de Início da 1ª Parcela</label>
+            <select id="card-purchase-start-month" required onchange="onCardPurchaseStartMonthChange()" class="w-full py-2 px-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-semibold text-slate-800">
               <!-- Populated via JS -->
             </select>
             <p class="text-[10px] text-slate-400 mt-1">Primeira fatura onde a compra será cobrada.</p>
@@ -3840,6 +3970,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=31"></script>
 </body>
 </html>
