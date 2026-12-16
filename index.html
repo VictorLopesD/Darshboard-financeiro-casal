@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=33">
+  <link rel="stylesheet" href="styles.css?v=34">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -251,6 +251,10 @@
           <button type="button" onclick="closeHamburgerMenu(); openBudgetsModal();" class="w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 transition flex items-center gap-2.5">
             <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs"><i class="fa-solid fa-sliders"></i></span>
             <span>Tetos de Gasto</span>
+          </button>
+          <button type="button" onclick="closeHamburgerMenu(); openDashboardConfigModal();" class="w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-800 transition flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center text-xs"><i class="fa-solid fa-chart-pie"></i></span>
+            <span>Configurar Dashboard</span>
           </button>
         </div>
         <div class="mt-1 pt-1.5 px-1.5 border-t border-slate-100">
@@ -855,25 +859,30 @@
         <!-- CHARTS & TETOS MENSAIS SECTION -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           
-          <!-- Rosca: Distribuição de Despesas (5 colunas lg) — O próprio Dashboard é o botão -->
+          <!-- Gráfico Resumo na Visão Geral (5 colunas lg) — Configurável e Clicável -->
           <div onclick="switchTab('analytics')" class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md flex flex-col justify-between cursor-pointer transition-all group active:scale-[0.99]">
             <div class="flex items-start justify-between gap-2 mb-3">
-              <div>
+              <div class="min-w-0">
                 <h3 class="text-sm font-bold text-slate-900 font-display group-hover:text-emerald-700 transition flex items-center gap-1.5">
-                  <span>Dashboard por Categoria</span>
-                  <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-emerald-600 opacity-70 group-hover:opacity-100 transition"></i>
+                  <span id="overview-chart-title" class="truncate">Dashboard por Categoria</span>
+                  <i class="fa-solid fa-arrow-up-right-from-square text-[11px] text-emerald-600 opacity-70 group-hover:opacity-100 transition shrink-0"></i>
                 </h3>
-                <p class="text-xs text-slate-500">Toque para abrir a página completa e filtrar categorias</p>
+                <p id="overview-chart-subtitle" class="text-xs text-slate-500">Toque para abrir o Dashboard completo</p>
               </div>
-              <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium shrink-0" id="chart-month-label">
-                Nov/2026
-              </span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="event.stopPropagation(); openDashboardConfigModal();" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-500 hover:text-emerald-700 flex items-center justify-center transition" title="Configurar gráfico e blocos do Dashboard">
+                  <i class="fa-solid fa-gear text-[11px]"></i>
+                </button>
+                <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium" id="chart-month-label">
+                  Nov/2026
+                </span>
+              </div>
             </div>
             <div class="relative flex items-center justify-center my-auto min-h-[220px]">
               <canvas id="category-chart"></canvas>
               <div id="chart-empty-state" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400">
                 <i class="fa-solid fa-chart-pie text-3xl mb-2 opacity-50"></i>
-                <p class="text-xs">Nenhum gasto neste mês</p>
+                <p class="text-xs">Nenhum dado neste mês</p>
               </div>
             </div>
           </div>
@@ -941,7 +950,7 @@
 
 
       <!-- ========================================== -->
-      <!-- ABA 1.5: DASHBOARD DE CATEGORIAS (PÁGINA)  -->
+      <!-- ABA 1.5: DASHBOARD PERSONALIZÁVEL          -->
       <!-- ========================================== -->
       <section id="tab-analytics" class="hidden space-y-6 animate-fade-in">
 
@@ -962,17 +971,21 @@
                 </span>
               </div>
               <h2 class="text-xl sm:text-2xl font-extrabold font-display tracking-tight text-white">
-                Dashboard de Categorias
+                Dashboard Financeiro
               </h2>
               <p class="text-xs sm:text-sm text-emerald-100/80 max-w-2xl">
-                Clique em qualquer categoria no gráfico ou no ranking abaixo para abrir o <strong>Extrato filtrado</strong> automaticamente por aquela categoria.
+                Compare <strong>Receita × Despesa</strong>, veja quem está gastando mais (<strong>Victor × Rafaela</strong>) e clique em qualquer categoria ou pessoa para filtrar o Extrato.
               </p>
             </div>
 
             <div class="flex items-center gap-2 flex-wrap shrink-0">
-              <button type="button" onclick="openCategoriesModal()" class="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-950/30 active:scale-95 transition flex items-center gap-2">
-                <i class="fa-solid fa-tags"></i>
-                <span>Editar / Renomear Categorias</span>
+              <button type="button" onclick="openDashboardConfigModal()" class="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-950/30 active:scale-95 transition flex items-center gap-2">
+                <i class="fa-solid fa-gear"></i>
+                <span>Configurar Dashboard</span>
+              </button>
+              <button type="button" onclick="openCategoriesModal()" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm border border-white/15 active:scale-95 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-tags text-xs"></i>
+                <span class="hidden sm:inline">Categorias</span>
               </button>
               <button type="button" onclick="switchTab('transactions')" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm border border-white/15 active:scale-95 transition flex items-center gap-1.5">
                 <i class="fa-solid fa-list-check text-xs"></i>
@@ -982,38 +995,24 @@
           </div>
         </div>
 
-        <!-- Barra de Filtros do Dashboard -->
-        <div class="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <!-- Tipo: Despesas / Receitas / Todas -->
-          <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 self-start">
-            <button type="button" onclick="setAnalyticsFilterType('despesa')" id="analytics-type-despesa" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition">
-              Despesas
-            </button>
-            <button type="button" onclick="setAnalyticsFilterType('receita')" id="analytics-type-receita" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
-              Receitas
-            </button>
-            <button type="button" onclick="setAnalyticsFilterType('all')" id="analytics-type-all" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
-              Tudo
-            </button>
-          </div>
-
-          <!-- Filtros de Status, Responsável & Modo do Gráfico -->
-          <div class="flex items-center gap-2 flex-wrap">
-            <select id="analytics-filter-status" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
-              <option value="all">Todos os Status</option>
-              <option value="pago">✅ Pagos / Recebidos</option>
-              <option value="pendente">⏳ Pendentes</option>
-              <option value="atrasado">⚠️ Em Atraso</option>
-            </select>
-
-            <select id="analytics-filter-resp" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
-              <option value="all">Todos os Responsáveis</option>
-              <option value="Casa">🏡 Casa</option>
-              <option value="Victor">🧔 Victor</option>
-              <option value="Rafaela">👩 Rafaela</option>
-              <option value="Gatos">🐾 Gatos</option>
-              <option value="Terceiros">🤝 Terceiros</option>
-            </select>
+        <!-- Seletor Rápido de Modo de Visualização + Filtros -->
+        <div class="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-sm space-y-3">
+          <!-- Modos rápidos do Gráfico Principal -->
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full">
+              <button type="button" onclick="setAnalyticsViewMode('categorias')" id="analytics-mode-categorias" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition whitespace-nowrap">
+                📊 Categorias
+              </button>
+              <button type="button" onclick="setAnalyticsViewMode('receita_despesa')" id="analytics-mode-receita_despesa" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap">
+                ⚖️ Receita × Despesa
+              </button>
+              <button type="button" onclick="setAnalyticsViewMode('victor_rafa')" id="analytics-mode-victor_rafa" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap">
+                🧔👩 Victor × Rafaela
+              </button>
+              <button type="button" onclick="setAnalyticsViewMode('forma_pagamento')" id="analytics-mode-forma_pagamento" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap">
+                💳 Pagamentos
+              </button>
+            </div>
 
             <div class="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
               <button type="button" onclick="setAnalyticsChartType('doughnut')" id="analytics-chart-btn-doughnut" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1" title="Gráfico de Rosca">
@@ -1026,10 +1025,158 @@
               </button>
             </div>
           </div>
+
+          <!-- Filtros Secundários (Tipo, Status, Responsável) -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
+            <div class="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200 self-start">
+              <button type="button" onclick="setAnalyticsFilterType('despesa')" id="analytics-type-despesa" class="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition">
+                Despesas
+              </button>
+              <button type="button" onclick="setAnalyticsFilterType('receita')" id="analytics-type-receita" class="px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                Receitas
+              </button>
+              <button type="button" onclick="setAnalyticsFilterType('all')" id="analytics-type-all" class="px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                Tudo
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="analytics-filter-status" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="all">Todos os Status</option>
+                <option value="pago">✅ Pagos / Recebidos</option>
+                <option value="pendente">⏳ Pendentes</option>
+                <option value="atrasado">⚠️ Em Atraso</option>
+              </select>
+
+              <select id="analytics-filter-resp" onchange="onAnalyticsFilterChange()" class="py-1.5 px-3 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="all">Todos os Responsáveis</option>
+                <option value="Casa">🏡 Casa</option>
+                <option value="Victor">🧔 Victor</option>
+                <option value="Rafaela">👩 Rafaela</option>
+                <option value="Gatos">🐾 Gatos</option>
+                <option value="Terceiros">🤝 Terceiros</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- WIDGET 1 & 2: RECEITA × DESPESA  +  QUEM ESTÁ GASTANDO MAIS (VICTOR × RAFAELA) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+          <!-- WIDGET: RECEITA × DESPESA -->
+          <div id="analytics-widget-receita-despesa" class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display flex items-center gap-2">
+                  <span>⚖️ Receita × Despesa</span>
+                </h3>
+                <p class="text-xs text-slate-500">Comparativo do mês e evolução dos últimos meses</p>
+              </div>
+              <span id="analytics-rev-exp-rate-pill" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Sobra: 0%
+              </span>
+            </div>
+
+            <!-- 3 Mini Cards Clicáveis -->
+            <div class="grid grid-cols-3 gap-2.5">
+              <div onclick="filterTransactionsByKPI('receitas')" class="p-3 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200/80 cursor-pointer transition">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Receitas</span>
+                <p id="analytics-re-receita" class="text-sm sm:text-base font-extrabold font-display text-emerald-700 mt-0.5 truncate">R$ 0,00</p>
+              </div>
+              <div onclick="filterTransactionsByStatus('all'); document.getElementById('filter-type').value='despesa'; renderTransactionsTab();" class="p-3 rounded-xl bg-rose-50/70 hover:bg-rose-100/70 border border-rose-200/80 cursor-pointer transition">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">Despesas</span>
+                <p id="analytics-re-despesa" class="text-sm sm:text-base font-extrabold font-display text-rose-700 mt-0.5 truncate">R$ 0,00</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Saldo Mês</span>
+                <p id="analytics-re-saldo" class="text-sm sm:text-base font-extrabold font-display text-slate-900 mt-0.5 truncate">R$ 0,00</p>
+              </div>
+            </div>
+
+            <!-- Barra Proporcional Receita x Despesa -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px] text-slate-500">
+                <span id="analytics-re-ratio-text">Comprometimento da receita</span>
+                <span id="analytics-re-ratio-pct" class="font-bold text-slate-700">0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-emerald-100 rounded-full overflow-hidden">
+                <div id="analytics-re-ratio-bar" class="h-full bg-rose-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- Gráfico Evolução 6 Meses: Receita x Despesa -->
+            <div class="relative h-[180px] pt-1">
+              <canvas id="analytics-rev-exp-chart"></canvas>
+            </div>
+          </div>
+
+          <!-- WIDGET: QUEM ESTÁ GASTANDO MAIS? VICTOR × RAFAELA -->
+          <div id="analytics-widget-victor-rafa" class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display flex items-center gap-1.5">
+                  <span>🧔👩 Quem está gastando mais?</span>
+                </h3>
+                <p id="analytics-vr-subtitle" class="text-xs text-slate-500">Comparativo Victor × Rafaela no mês</p>
+              </div>
+              <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 self-start sm:self-auto">
+                <button type="button" onclick="setCoupleCompareBy('responsavel')" id="btn-vr-by-responsavel" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-emerald-700 shadow-2xs transition">
+                  Responsável
+                </button>
+                <button type="button" onclick="setCoupleCompareBy('lancadoPor')" id="btn-vr-by-lancadoPor" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 transition">
+                  Quem lançou
+                </button>
+              </div>
+            </div>
+
+            <!-- Placar / Destaque de Quem Lidera -->
+            <div id="analytics-vr-leader-banner" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs sm:text-sm font-semibold text-slate-700">
+              Calculando comparativo...
+            </div>
+
+            <!-- Barra Frente-a-Frente Victor vs Rafaela -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-bold">
+                <span class="text-emerald-700">🧔 Victor (<span id="analytics-vr-victor-pct">50%</span>)</span>
+                <span class="text-rose-600">(<span id="analytics-vr-rafa-pct">50%</span>) Rafaela 👩</span>
+              </div>
+              <div class="w-full h-3.5 bg-rose-500 rounded-full overflow-hidden flex shadow-inner">
+                <div id="analytics-vr-victor-bar" class="h-full bg-emerald-500 transition-all duration-500" style="width: 50%"></div>
+              </div>
+            </div>
+
+            <!-- 2 Cards Clicáveis: Victor & Rafaela -->
+            <div class="grid grid-cols-2 gap-3">
+              <div onclick="filterTransactionsByPerson('Victor')" class="p-3.5 rounded-2xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200 cursor-pointer transition group">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-emerald-900">🧔 Victor</span>
+                  <i class="fa-solid fa-arrow-right text-[10px] text-emerald-600 opacity-0 group-hover:opacity-100 transition"></i>
+                </div>
+                <p id="analytics-vr-victor-val" class="text-base sm:text-xl font-extrabold font-display text-emerald-700 mt-1">R$ 0,00</p>
+                <p id="analytics-vr-victor-meta" class="text-[10px] text-emerald-800/80 mt-0.5 truncate">0 lançamentos</p>
+              </div>
+
+              <div onclick="filterTransactionsByPerson('Rafaela')" class="p-3.5 rounded-2xl bg-rose-50/70 hover:bg-rose-100/70 border border-rose-200 cursor-pointer transition group">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-rose-900">👩 Rafaela</span>
+                  <i class="fa-solid fa-arrow-right text-[10px] text-rose-600 opacity-0 group-hover:opacity-100 transition"></i>
+                </div>
+                <p id="analytics-vr-rafa-val" class="text-base sm:text-xl font-extrabold font-display text-rose-600 mt-1">R$ 0,00</p>
+                <p id="analytics-vr-rafa-meta" class="text-[10px] text-rose-800/80 mt-0.5 truncate">0 lançamentos</p>
+              </div>
+            </div>
+
+            <!-- Rodapé com gastos compartilhados (Casa & Gatos) -->
+            <div id="analytics-vr-shared-note" class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500 flex-wrap">
+              <span>🏡 Casa: <strong id="analytics-vr-casa-val" class="text-slate-700">R$ 0,00</strong></span>
+              <span>🐾 Gatos: <strong id="analytics-vr-gatos-val" class="text-slate-700">R$ 0,00</strong></span>
+            </div>
+          </div>
+
         </div>
 
         <!-- 4 KPIs do Dashboard -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div id="analytics-kpis-row" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm">
             <span id="analytics-kpi-total-label" class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Total de Despesas</span>
             <p id="analytics-kpi-total" class="text-lg sm:text-2xl font-extrabold font-display text-slate-900 mt-1 truncate">R$ 0,00</p>
@@ -1038,7 +1185,7 @@
 
           <div id="analytics-kpi-top-card" onclick="onClickTopAnalyticsCategory()" class="bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-emerald-400 shadow-sm hover:shadow-md transition cursor-pointer group">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Maior Categoria</span>
+              <span id="analytics-kpi-top-label" class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Maior Categoria</span>
               <i class="fa-solid fa-arrow-right text-[10px] text-emerald-600 opacity-0 group-hover:opacity-100 transition"></i>
             </div>
             <p id="analytics-kpi-top-name" class="text-sm sm:text-base font-extrabold font-display text-emerald-700 mt-1 truncate">—</p>
@@ -1058,15 +1205,15 @@
           </div>
         </div>
 
-        <!-- Área Principal: Gráfico Interativo + Ranking Clicável de Categorias -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- WIDGET 3: Gráfico Interativo + Ranking Clicável -->
+        <div id="analytics-widget-categorias" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
           <!-- Gráfico Principal (5 colunas lg) -->
           <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col">
             <div class="flex items-center justify-between mb-3">
               <div>
-                <h3 class="text-sm sm:text-base font-bold text-slate-900 font-display">Gráfico por Categoria</h3>
-                <p class="text-xs text-slate-500">Clique em uma fatia ou barra para abrir o Extrato</p>
+                <h3 id="analytics-main-chart-title" class="text-sm sm:text-base font-bold text-slate-900 font-display">Gráfico por Categoria</h3>
+                <p id="analytics-main-chart-sub" class="text-xs text-slate-500">Clique em uma fatia ou barra para abrir o Extrato</p>
               </div>
               <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Interativo
@@ -1105,16 +1252,30 @@
 
         </div>
 
-        <!-- Resumo por Responsável -->
-        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Responsável</h3>
-              <p class="text-xs text-slate-500">Quanto cada centro de custo representa no filtro atual</p>
+        <!-- WIDGET 4 & 5: DISTRIBUIÇÃO POR RESPONSÁVEL & POR FORMA DE PAGAMENTO -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div id="analytics-widget-responsaveis" class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Responsável</h3>
+                <p class="text-xs text-slate-500">Clique em um card para filtrar no Extrato</p>
+              </div>
+            </div>
+            <div id="analytics-resp-breakdown" class="grid grid-cols-2 gap-3">
+              <!-- Populated by JS -->
             </div>
           </div>
-          <div id="analytics-resp-breakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <!-- Populated by JS -->
+
+          <div id="analytics-widget-forma-pagamento" class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 font-display">Distribuição por Forma de Pagamento</h3>
+                <p class="text-xs text-slate-500">Pix, Débito e Cartões Ativos • Clique para filtrar</p>
+              </div>
+            </div>
+            <div id="analytics-payment-breakdown" class="grid grid-cols-2 gap-3">
+              <!-- Populated by JS -->
+            </div>
           </div>
         </div>
 
@@ -3985,11 +4146,125 @@
   </div>
 
 
+  <!-- ======================================================= -->
+  <!-- MODAL: CONFIGURAR DASHBOARD (GRÁFICOS & WIDGETS)        -->
+  <!-- ======================================================= -->
+  <div id="modal-dashboard-config" class="fixed inset-0 z-50 hidden bg-slate-900/65 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-100 my-auto max-h-[92vh] flex flex-col overflow-hidden animate-fade-in">
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/70">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-base shadow-sm shrink-0">
+            <i class="fa-solid fa-chart-pie"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-display">Configurar Dashboard</h3>
+            <p class="text-xs text-slate-500">Escolha o gráfico principal, comparativos e blocos visíveis.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeDashboardConfigModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition shrink-0">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <form onsubmit="handleSaveDashboardConfig(event)" class="flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- Gráfico principal na Visão Geral -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-600">Gráfico exibido na Visão Geral (e padrão do Dashboard)</label>
+          <select id="dash-cfg-overview-mode" class="w-full py-2.5 px-3 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
+            <option value="categorias">📊 Por Categoria (onde estamos gastando)</option>
+            <option value="receita_despesa">⚖️ Receita × Despesa (entradas vs saídas)</option>
+            <option value="victor_rafa">🧔👩 Quem está gastando mais (Victor × Rafaela)</option>
+            <option value="forma_pagamento">💳 Por Forma de Pagamento (Pix, Débito, Cartões)</option>
+          </select>
+        </div>
+
+        <!-- Estilo e Status Padrão -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Estilo Padrão do Gráfico</label>
+            <select id="dash-cfg-chart-style" class="w-full py-2 px-3 text-xs sm:text-sm font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
+              <option value="doughnut">🍩 Rosca (Doughnut)</option>
+              <option value="bar">📊 Barras</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Status Padrão no Dashboard</label>
+            <select id="dash-cfg-status-filter" class="w-full py-2 px-3 text-xs sm:text-sm font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
+              <option value="all">Todos (Pagos + Pendentes)</option>
+              <option value="pago">✅ Somente Pagos / Recebidos</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Configuração do Comparativo Victor × Rafaela -->
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+          <span class="block text-xs font-bold text-slate-700">🧔👩 Comparativo Victor × Rafaela</span>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Critério de comparação:</label>
+            <select id="dash-cfg-couple-by" class="w-full py-2 px-3 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="responsavel">Por Responsável (gasto de Victor vs Rafaela)</option>
+              <option value="lancadoPor">Por Quem Lançou no aplicativo</option>
+            </select>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input type="checkbox" id="dash-cfg-include-shared" class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            <span>Incluir <strong>Casa</strong> e <strong>Gatos</strong> junto no gráfico Victor × Rafaela</span>
+          </label>
+        </div>
+
+        <!-- Blocos Visíveis na Página do Dashboard -->
+        <div class="space-y-2">
+          <span class="block text-xs font-bold uppercase tracking-wider text-slate-600">Blocos visíveis na página do Dashboard</span>
+          <div class="space-y-2">
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-800">⚖️ Receita × Despesa (mês + evolução 6 meses)</span>
+              <input type="checkbox" id="dash-cfg-w-recdesp" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            </label>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-800">🧔👩 Quem está gastando mais (Victor × Rafaela)</span>
+              <input type="checkbox" id="dash-cfg-w-vr" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            </label>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-800">📊 Gráfico Principal + Ranking por Categoria</span>
+              <input type="checkbox" id="dash-cfg-w-cat" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            </label>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-800">🏡 Distribuição por Responsável</span>
+              <input type="checkbox" id="dash-cfg-w-resp" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            </label>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-800">💳 Distribuição por Forma de Pagamento</span>
+              <input type="checkbox" id="dash-cfg-w-pay" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="resetDashboardConfig()" class="text-xs font-semibold text-slate-500 hover:text-rose-600 transition flex items-center gap-1">
+            <i class="fa-solid fa-rotate-left text-[11px]"></i>
+            <span>Restaurar padrão</span>
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeDashboardConfigModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+              Cancelar
+            </button>
+            <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-check"></i>
+              <span>Salvar</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
   <!-- TOAST CONTAINER -->
   <div id="toast-container"></div>
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=33"></script>
+  <script src="app.js?v=34"></script>
 </body>
 </html>

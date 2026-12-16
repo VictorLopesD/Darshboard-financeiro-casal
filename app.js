@@ -5266,7 +5266,9 @@ let currentTab = 'dashboard';
 let currentPaymentsFilter = 'all';
 let categoryChartInstance = null;
 let analyticsChartInstance = null;
+let analyticsRevExpChartInstance = null;
 let analyticsChartType = 'doughnut'; // 'doughnut' | 'bar'
+let analyticsViewMode = 'categorias'; // 'categorias' | 'receita_despesa' | 'victor_rafa' | 'forma_pagamento'
 let analyticsFilterType = 'despesa'; // 'despesa' | 'receita' | 'all'
 let analyticsFilterStatus = 'all';
 let analyticsFilterResp = 'all';
@@ -7006,6 +7008,77 @@ function txMatchesBudgetItem(tx, item) {
 }
 
 // ============================================================
+// 3.69 CONFIGURAÇÕES PERSONALIZÁVEIS DO DASHBOARD
+// ============================================================
+
+const DEFAULT_DASHBOARD_CONFIG = {
+  overviewChartMode: 'categorias',      // 'categorias' | 'receita_despesa' | 'victor_rafa' | 'forma_pagamento'
+  defaultChartStyle: 'doughnut',        // 'doughnut' | 'bar'
+  defaultStatusFilter: 'all',           // 'all' | 'pago'
+  coupleCompareBy: 'responsavel',       // 'responsavel' | 'lancadoPor'
+  includeSharedInCoupleChart: false,    // se true inclui Casa e Gatos no gráfico de duelo
+  widgets: {
+    receitaDespesa: true,               // Card Receita x Despesa + evolução 6 meses
+    victorVsRafa: true,                 // Card Duelo: Quem está gastando mais? Victor vs Rafaela
+    categorias: true,                   // Gráfico principal + Ranking de Categorias
+    responsaveis: true,                 // Distribuição por Responsável
+    formaPagamento: true                // Distribuição por Forma de Pagamento
+  }
+};
+
+function ensureDashboardConfigSetup() {
+  if (!dbState) return false;
+  let changed = false;
+
+  if (!dbState.dashboardConfig || typeof dbState.dashboardConfig !== 'object') {
+    dbState.dashboardConfig = JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_CONFIG));
+    changed = true;
+  } else {
+    const cfg = dbState.dashboardConfig;
+    const validModes = ['categorias', 'receita_despesa', 'victor_rafa', 'forma_pagamento'];
+    if (!validModes.includes(cfg.overviewChartMode)) {
+      cfg.overviewChartMode = DEFAULT_DASHBOARD_CONFIG.overviewChartMode;
+      changed = true;
+    }
+    if (cfg.defaultChartStyle !== 'doughnut' && cfg.defaultChartStyle !== 'bar') {
+      cfg.defaultChartStyle = 'doughnut';
+      changed = true;
+    }
+    if (cfg.defaultStatusFilter !== 'all' && cfg.defaultStatusFilter !== 'pago') {
+      cfg.defaultStatusFilter = 'all';
+      changed = true;
+    }
+    if (cfg.coupleCompareBy !== 'responsavel' && cfg.coupleCompareBy !== 'lancadoPor') {
+      cfg.coupleCompareBy = 'responsavel';
+      changed = true;
+    }
+    if (typeof cfg.includeSharedInCoupleChart !== 'boolean') {
+      cfg.includeSharedInCoupleChart = false;
+      changed = true;
+    }
+    if (!cfg.widgets || typeof cfg.widgets !== 'object') {
+      cfg.widgets = { ...DEFAULT_DASHBOARD_CONFIG.widgets };
+      changed = true;
+    } else {
+      Object.keys(DEFAULT_DASHBOARD_CONFIG.widgets).forEach((k) => {
+        if (typeof cfg.widgets[k] !== 'boolean') {
+          cfg.widgets[k] = DEFAULT_DASHBOARD_CONFIG.widgets[k];
+          changed = true;
+        }
+      });
+    }
+  }
+
+  return changed;
+}
+
+function getDashboardConfig() {
+  if (!dbState) return JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_CONFIG));
+  if (!dbState.dashboardConfig) ensureDashboardConfigSetup();
+  return dbState.dashboardConfig || JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_CONFIG));
+}
+
+// ============================================================
 // 3.7 RESERVAS & METAS (MÚLTIPLAS RESERVAS COM PRAZO)
 // ============================================================
 
@@ -8683,6 +8756,17 @@ function loadLocalDatabase() {
       saveLocalDatabase();
     }
 
+    // Garante inicialização das Configurações do Dashboard
+    if (ensureDashboardConfigSetup()) {
+      saveLocalDatabase();
+    }
+    const dashCfgInit = getDashboardConfig();
+    analyticsViewMode = dashCfgInit.overviewChartMode || 'categorias';
+    analyticsChartType = dashCfgInit.defaultChartStyle || 'doughnut';
+    analyticsFilterStatus = dashCfgInit.defaultStatusFilter || 'all';
+    const analyticsStatusInitEl = document.getElementById('analytics-filter-status');
+    if (analyticsStatusInitEl) analyticsStatusInitEl.value = analyticsFilterStatus;
+
     // Garante inicialização e sincronização dos Meses Dinâmicos
     if (ensureMonthsSetup()) {
       saveLocalDatabase();
@@ -8807,6 +8891,7 @@ function initFirebaseIntegration() {
             ensureEmergencyFundSetup();
             ensureCategoriesSetup();
             ensureBudgetsSetup();
+            ensureDashboardConfigSetup();
             ensureMonthsSetup();
             normalizeCardLinksInDatabase();
             saveLocalDatabase();
@@ -9152,6 +9237,7 @@ function navigateMonth(direction) {
 function refreshAllUI() {
   ensureCategoriesSetup();
   ensureBudgetsSetup();
+  ensureDashboardConfigSetup();
   ensureMonthsSetup();
   initMonthsSelector();
   updateCategoryDropdowns();
@@ -9954,69 +10040,205 @@ function renderBudgetsProgress(monthTxs) {
   }
 }
 
-function renderCategoryChart(monthTxs) {
-  const chartCanvas = document.getElementById('category-chart');
-  const emptyState = document.getElementById('chart-empty-state');
-  const monthLabel = document.getElementById('chart-month-label');
-  if (!chartCanvas) return;
+function filterTransactionsByStatusFilterHelper(txs, statusFilter) {
+  if (!statusFilter || statusFilter === 'all') return txs;
+  return txs.filter((tx) => {
+    const info = getTransactionStatusInfo(tx);
+    if (statusFilter === 'pendente') return info.statusKey === 'pendente' || info.statusKey === 'hoje';
+    if (statusFilter === 'atrasado') return info.statusKey === 'atrasado';
+    if (statusFilter === 'pago') return info.statusKey === 'pago';
+    return true;
+  });
+}
 
-  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
-  if (monthLabel) monthLabel.textContent = monthObj ? monthObj.short : currentMonth;
+function buildDashboardChartData(mode, filteredTxs, allMonthTxs, cfg) {
+  const statusFilter = (cfg && cfg.statusOverride) || 'all';
+  const statusTxs = filterTransactionsByStatusFilterHelper(allMonthTxs || [], statusFilter);
 
-  // Agrupa despesas por categoria exata (respeitando nomes customizados)
-  const expenses = monthTxs.filter((tx) => tx.tipo === 'despesa');
+  if (mode === 'receita_despesa') {
+    const receitas = statusTxs
+      .filter((tx) => tx.tipo === 'receita' || (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita'))
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    const reservas = statusTxs
+      .filter((tx) => tx.tipo === 'despesa' && isEmergencyCategory(tx.categoria))
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+    const despesasSemReserva = statusTxs
+      .filter((tx) => tx.tipo === 'despesa' && !isEmergencyCategory(tx.categoria))
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0);
+
+    const items = [];
+    if (receitas > 0) items.push({ label: '💰 Receitas', value: Math.round(receitas * 100) / 100, color: '#10b981', action: { kind: 'receita' } });
+    if (despesasSemReserva > 0) items.push({ label: '💸 Despesas', value: Math.round(despesasSemReserva * 100) / 100, color: '#f43f5e', action: { kind: 'despesa' } });
+    if (reservas > 0) items.push({ label: '🛡️ Reservas', value: Math.round(reservas * 100) / 100, color: '#14b8a6', action: { kind: 'category', value: getEmergencyCategoryName() } });
+
+    return {
+      title: 'Receita × Despesa',
+      subtitle: 'Comparativo de entradas, gastos e reservas do mês',
+      items
+    };
+  }
+
+  if (mode === 'victor_rafa') {
+    const compareBy = cfg?.coupleCompareBy === 'lancadoPor' ? 'lancadoPor' : 'responsavel';
+    const includeShared = !!cfg?.includeSharedInCoupleChart;
+    const expenseTxs = statusTxs.filter((tx) => tx.tipo === 'despesa');
+
+    const totals = { Victor: 0, Rafaela: 0, Casa: 0, Gatos: 0 };
+    expenseTxs.forEach((tx) => {
+      const val = parseFloat(tx.valor) || 0;
+      const key = compareBy === 'lancadoPor' ? (tx.lancadoPor || 'Victor') : (tx.responsavel || 'Casa');
+      if (key === 'Victor') totals.Victor += val;
+      else if (key === 'Rafaela') totals.Rafaela += val;
+      else if (key === 'Gatos') totals.Gatos += val;
+      else totals.Casa += val;
+    });
+
+    const items = [];
+    if (totals.Victor > 0) items.push({ label: '🧔 Victor', value: Math.round(totals.Victor * 100) / 100, color: '#10b981', action: { kind: 'person', value: 'Victor', by: compareBy } });
+    if (totals.Rafaela > 0) items.push({ label: '👩 Rafaela', value: Math.round(totals.Rafaela * 100) / 100, color: '#f43f5e', action: { kind: 'person', value: 'Rafaela', by: compareBy } });
+    if (includeShared && compareBy === 'responsavel') {
+      if (totals.Casa > 0) items.push({ label: '🏡 Casa', value: Math.round(totals.Casa * 100) / 100, color: '#3b82f6', action: { kind: 'person', value: 'Casa', by: compareBy } });
+      if (totals.Gatos > 0) items.push({ label: '🐾 Gatos', value: Math.round(totals.Gatos * 100) / 100, color: '#ec4899', action: { kind: 'person', value: 'Gatos', by: compareBy } });
+    }
+
+    return {
+      title: 'Victor × Rafaela',
+      subtitle: compareBy === 'lancadoPor' ? 'Quem lançou mais despesas no mês' : 'Quem está gastando mais no mês',
+      items
+    };
+  }
+
+  if (mode === 'forma_pagamento') {
+    const expenseTxs = statusTxs.filter((tx) => tx.tipo === 'despesa');
+    const cardMap = {};
+    (dbState?.cards || []).forEach((c) => { cardMap[c.id] = c; });
+    const payTotals = {};
+
+    expenseTxs.forEach((tx) => {
+      const linkedCardId = getLinkedCardId(tx);
+      const methodKey = linkedCardId || tx.formaPagamento || 'pix';
+      payTotals[methodKey] = (payTotals[methodKey] || 0) + (parseFloat(tx.valor) || 0);
+    });
+
+    const items = Object.entries(payTotals)
+      .sort((a, b) => b[1] - a[1])
+      .map(([key, val], idx) => {
+        if (key === 'pix') return { label: '⚡ Pix', value: Math.round(val * 100) / 100, color: '#10b981', action: { kind: 'payment', value: 'pix' } };
+        if (key === 'dinheiro') return { label: '💵 Dinheiro / Débito', value: Math.round(val * 100) / 100, color: '#0ea5e9', action: { kind: 'payment', value: 'dinheiro' } };
+        const card = cardMap[key];
+        return {
+          label: card ? `💳 ${card.nome}` : '💳 Cartão',
+          value: Math.round(val * 100) / 100,
+          color: (card && card.cor) || CATEGORY_FALLBACK_COLORS[idx % CATEGORY_FALLBACK_COLORS.length],
+          action: { kind: 'payment', value: key }
+        };
+      });
+
+    return {
+      title: 'Por Forma de Pagamento',
+      subtitle: 'Distribuição entre Pix, Débito e Cartões Ativos',
+      items
+    };
+  }
+
+  // Padrão: 'categorias'
   const categoryTotals = {};
-
-  expenses.forEach((tx) => {
+  (filteredTxs || []).forEach((tx) => {
     const cat = (tx.categoria || 'Sem Categoria').trim();
     categoryTotals[cat] = (categoryTotals[cat] || 0) + (parseFloat(tx.valor) || 0);
   });
 
-  // Garante que a categoria de Reserva de Emergência seja sempre a primeira no gráfico
   const rawNames = Object.keys(categoryTotals).sort((a, b) => {
     const aEmg = isEmergencyCategory(a) ? 0 : 1;
     const bEmg = isEmergencyCategory(b) ? 0 : 1;
     if (aEmg !== bEmg) return aEmg - bEmg;
     return categoryTotals[b] - categoryTotals[a];
   });
-  const labels = rawNames.map((name) => {
+
+  const items = rawNames.map((name) => {
     const meta = getCategoryMeta(name);
-    return `${meta.icon || '🏷️'} ${name}`;
+    return {
+      label: `${meta.icon || '🏷️'} ${name}`,
+      value: Math.round(categoryTotals[name] * 100) / 100,
+      color: meta.color || '#64748b',
+      action: { kind: 'category', value: name }
+    };
   });
-  const data = rawNames.map((n) => categoryTotals[n]);
-  const colors = rawNames.map((n) => getCategoryMeta(n).color || '#64748b');
+
+  return {
+    title: 'Dashboard por Categoria',
+    subtitle: 'Toque para abrir o Dashboard completo e filtrar',
+    items
+  };
+}
+
+function renderCategoryChart(monthTxs) {
+  const chartCanvas = document.getElementById('category-chart');
+  const emptyState = document.getElementById('chart-empty-state');
+  const monthLabel = document.getElementById('chart-month-label');
+  const titleEl = document.getElementById('overview-chart-title');
+  const subEl = document.getElementById('overview-chart-subtitle');
+  if (!chartCanvas) return;
+
+  const cfg = getDashboardConfig();
+  const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+  if (monthLabel) monthLabel.textContent = monthObj ? monthObj.short : currentMonth;
+
+  const mode = cfg.overviewChartMode || 'categorias';
+  const statusFiltered = filterTransactionsByStatusFilterHelper(monthTxs || [], cfg.defaultStatusFilter || 'all');
+  const expenseOnly = statusFiltered.filter((tx) => tx.tipo === 'despesa');
+
+  const built = buildDashboardChartData(mode, expenseOnly, monthTxs || [], {
+    ...cfg,
+    statusOverride: cfg.defaultStatusFilter || 'all'
+  });
+
+  if (titleEl) titleEl.textContent = built.title;
+  if (subEl) subEl.textContent = built.subtitle;
 
   if (categoryChartInstance) {
     categoryChartInstance.destroy();
     categoryChartInstance = null;
   }
 
-  if (data.length === 0) {
-    emptyState.classList.remove('hidden');
+  if (!built.items || built.items.length === 0) {
+    if (emptyState) emptyState.classList.remove('hidden');
     chartCanvas.style.display = 'none';
     return;
   }
 
-  emptyState.classList.add('hidden');
+  if (emptyState) emptyState.classList.add('hidden');
   chartCanvas.style.display = 'block';
 
+  const isBar = cfg.defaultChartStyle === 'bar';
+  const labels = built.items.map((i) => i.label);
+  const data = built.items.map((i) => i.value);
+  const colors = built.items.map((i) => i.color);
+
   categoryChartInstance = new Chart(chartCanvas, {
-    type: 'doughnut',
+    type: isBar ? 'bar' : 'doughnut',
     data: {
-      labels: labels,
+      labels,
       datasets: [{
-        data: data,
+        data,
         backgroundColor: colors,
-        borderWidth: 2,
+        borderWidth: isBar ? 0 : 2,
         borderColor: '#ffffff',
-        hoverOffset: 6
+        borderRadius: isBar ? 8 : 0,
+        hoverOffset: isBar ? 0 : 6
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      indexAxis: isBar ? 'y' : 'x',
+      scales: isBar ? {
+        x: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 10 }, callback: (v) => `R$ ${v}` } },
+        y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+      } : undefined,
       plugins: {
         legend: {
+          display: !isBar,
           position: 'bottom',
           labels: {
             boxWidth: 12,
@@ -10033,17 +10255,375 @@ function renderCategoryChart(monthTxs) {
           }
         }
       },
-      cutout: '68%'
+      cutout: isBar ? undefined : '68%'
     }
   });
 }
 
 // ============================================================
-// 6.5 ABA 1.5: PÁGINA EXCLUSIVA DO DASHBOARD DE CATEGORIAS
+// 6.5 ABA 1.5: PÁGINA EXCLUSIVA DO DASHBOARD PERSONALIZÁVEL
 // ============================================================
 
 let lastAnalyticsTopCategory = null;
 let activeBudgetRoleFilter = null;
+
+window.setAnalyticsViewMode = function(mode) {
+  const valid = ['categorias', 'receita_despesa', 'victor_rafa', 'forma_pagamento'];
+  analyticsViewMode = valid.includes(mode) ? mode : 'categorias';
+  valid.forEach((m) => {
+    const btn = document.getElementById(`analytics-mode-${m}`);
+    if (!btn) return;
+    if (m === analyticsViewMode) {
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition whitespace-nowrap';
+    } else {
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap';
+    }
+  });
+  renderAnalyticsTab();
+};
+
+window.setCoupleCompareBy = function(byMode) {
+  ensureDashboardConfigSetup();
+  dbState.dashboardConfig.coupleCompareBy = byMode === 'lancadoPor' ? 'lancadoPor' : 'responsavel';
+  saveDatabase(currentUser);
+};
+
+window.filterTransactionsByPerson = function(personName, byMode = null) {
+  if (!personName) return;
+  const cfg = getDashboardConfig();
+  const mode = byMode || cfg.coupleCompareBy || 'responsavel';
+
+  activeBudgetRoleFilter = null;
+  switchTab('transactions');
+
+  cameFromAnalytics = true;
+  const backBtn = document.getElementById('btn-back-to-analytics');
+  if (backBtn) backBtn.classList.remove('hidden');
+
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
+
+  if (typeSelect) typeSelect.value = 'despesa';
+  if (catSelect) catSelect.value = 'all';
+  if (paySelect) paySelect.value = 'all';
+  if (statusSelect) statusSelect.value = analyticsFilterStatus || 'all';
+  if (searchInput) searchInput.value = personName;
+
+  renderTransactionsTab();
+  showToast(`Filtrando despesas de ${personName} (${mode === 'lancadoPor' ? 'lançado por' : 'responsável'})`, 'info');
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+};
+
+window.filterTransactionsByPaymentMethod = function(methodId) {
+  if (!methodId) return;
+  activeBudgetRoleFilter = null;
+  switchTab('transactions');
+
+  cameFromAnalytics = true;
+  const backBtn = document.getElementById('btn-back-to-analytics');
+  if (backBtn) backBtn.classList.remove('hidden');
+
+  const searchInput = document.getElementById('filter-search');
+  const typeSelect = document.getElementById('filter-type');
+  const catSelect = document.getElementById('filter-category');
+  const paySelect = document.getElementById('filter-payment');
+  const statusSelect = document.getElementById('filter-status');
+
+  if (searchInput) searchInput.value = '';
+  if (typeSelect) typeSelect.value = 'despesa';
+  if (catSelect) catSelect.value = 'all';
+  if (statusSelect) statusSelect.value = analyticsFilterStatus || 'all';
+  if (paySelect) {
+    updatePaymentMethodDropdowns();
+    paySelect.value = methodId;
+  }
+
+  renderTransactionsTab();
+  showToast('Extrato filtrado por forma de pagamento!', 'info');
+  const tabEl = document.getElementById('tab-transactions');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+};
+
+window.openDashboardConfigModal = function() {
+  ensureDashboardConfigSetup();
+  const cfg = getDashboardConfig();
+
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+
+  setVal('dash-cfg-overview-mode', cfg.overviewChartMode);
+  setVal('dash-cfg-chart-style', cfg.defaultChartStyle);
+  setVal('dash-cfg-status-filter', cfg.defaultStatusFilter);
+  setVal('dash-cfg-couple-by', cfg.coupleCompareBy);
+  setChk('dash-cfg-include-shared', cfg.includeSharedInCoupleChart);
+
+  setChk('dash-cfg-w-recdesp', cfg.widgets.receitaDespesa);
+  setChk('dash-cfg-w-vr', cfg.widgets.victorVsRafa);
+  setChk('dash-cfg-w-cat', cfg.widgets.categorias);
+  setChk('dash-cfg-w-resp', cfg.widgets.responsaveis);
+  setChk('dash-cfg-w-pay', cfg.widgets.formaPagamento);
+
+  const modal = document.getElementById('modal-dashboard-config');
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeDashboardConfigModal = function() {
+  const modal = document.getElementById('modal-dashboard-config');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.handleSaveDashboardConfig = function(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  ensureDashboardConfigSetup();
+
+  const overviewChartMode = document.getElementById('dash-cfg-overview-mode')?.value || 'categorias';
+  const defaultChartStyle = document.getElementById('dash-cfg-chart-style')?.value === 'bar' ? 'bar' : 'doughnut';
+  const defaultStatusFilter = document.getElementById('dash-cfg-status-filter')?.value === 'pago' ? 'pago' : 'all';
+  const coupleCompareBy = document.getElementById('dash-cfg-couple-by')?.value === 'lancadoPor' ? 'lancadoPor' : 'responsavel';
+  const includeSharedInCoupleChart = !!document.getElementById('dash-cfg-include-shared')?.checked;
+
+  dbState.dashboardConfig = {
+    overviewChartMode,
+    defaultChartStyle,
+    defaultStatusFilter,
+    coupleCompareBy,
+    includeSharedInCoupleChart,
+    widgets: {
+      receitaDespesa: !!document.getElementById('dash-cfg-w-recdesp')?.checked,
+      victorVsRafa: !!document.getElementById('dash-cfg-w-vr')?.checked,
+      categorias: !!document.getElementById('dash-cfg-w-cat')?.checked,
+      responsaveis: !!document.getElementById('dash-cfg-w-resp')?.checked,
+      formaPagamento: !!document.getElementById('dash-cfg-w-pay')?.checked
+    }
+  };
+
+  // Aplica imediatamente o modo, estilo e filtro salvos no Dashboard
+  analyticsViewMode = overviewChartMode;
+  analyticsChartType = defaultChartStyle;
+  analyticsFilterStatus = defaultStatusFilter;
+  const statusEl = document.getElementById('analytics-filter-status');
+  if (statusEl) statusEl.value = defaultStatusFilter;
+
+  saveDatabase(currentUser);
+  closeDashboardConfigModal();
+  showToast('Configurações do Dashboard salvas! 📊', 'success');
+};
+
+window.resetDashboardConfig = function() {
+  ensureDashboardConfigSetup();
+  dbState.dashboardConfig = JSON.parse(JSON.stringify(DEFAULT_DASHBOARD_CONFIG));
+  analyticsViewMode = DEFAULT_DASHBOARD_CONFIG.overviewChartMode;
+  analyticsChartType = DEFAULT_DASHBOARD_CONFIG.defaultChartStyle;
+  analyticsFilterStatus = DEFAULT_DASHBOARD_CONFIG.defaultStatusFilter;
+  saveDatabase(currentUser);
+  openDashboardConfigModal();
+  showToast('Configurações padrão do Dashboard restauradas!', 'info');
+};
+
+function renderReceitaDespesaWidget(allMonthTxs, statusFilter) {
+  const widgetEl = document.getElementById('analytics-widget-receita-despesa');
+  if (!widgetEl) return;
+
+  const statusTxs = filterTransactionsByStatusFilterHelper(allMonthTxs || [], statusFilter);
+  const receita = Math.round(
+    statusTxs
+      .filter((tx) => tx.tipo === 'receita' || (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita'))
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0) * 100
+  ) / 100;
+  const despesa = Math.round(
+    statusTxs
+      .filter((tx) => tx.tipo === 'despesa')
+      .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0) * 100
+  ) / 100;
+  const saldo = Math.round((receita - despesa) * 100) / 100;
+  const ratioPct = receita > 0 ? Math.round((despesa / receita) * 100) : (despesa > 0 ? 100 : 0);
+  const savePct = receita > 0 ? Math.round(((receita - despesa) / receita) * 100) : 0;
+
+  const recEl = document.getElementById('analytics-re-receita');
+  const despEl = document.getElementById('analytics-re-despesa');
+  const saldoEl = document.getElementById('analytics-re-saldo');
+  const ratePill = document.getElementById('analytics-rev-exp-rate-pill');
+  const ratioPctEl = document.getElementById('analytics-re-ratio-pct');
+  const ratioBarEl = document.getElementById('analytics-re-ratio-bar');
+
+  if (recEl) recEl.textContent = formatBRL(receita);
+  if (despEl) despEl.textContent = formatBRL(despesa);
+  if (saldoEl) {
+    saldoEl.textContent = `${saldo >= 0 ? '+' : ''}${formatBRL(saldo)}`;
+    saldoEl.className = `text-sm sm:text-base font-extrabold font-display mt-0.5 truncate ${saldo >= 0 ? 'text-emerald-700' : 'text-rose-600'}`;
+  }
+  if (ratePill) {
+    ratePill.textContent = saldo >= 0 ? `Sobra: ${savePct}%` : `Déficit: ${Math.abs(savePct)}%`;
+    ratePill.className = saldo >= 0
+      ? 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+      : 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200';
+  }
+  if (ratioPctEl) ratioPctEl.textContent = `${ratioPct}% da receita`;
+  if (ratioBarEl) {
+    ratioBarEl.style.width = `${Math.min(ratioPct, 100)}%`;
+    ratioBarEl.className = ratioPct > 100
+      ? 'h-full bg-rose-600 rounded-full transition-all duration-500'
+      : (ratioPct >= 80 ? 'h-full bg-amber-500 rounded-full transition-all duration-500' : 'h-full bg-emerald-500 rounded-full transition-all duration-500');
+  }
+
+  // Evolução últimos 6 meses (Receita x Despesa)
+  const revExpCanvas = document.getElementById('analytics-rev-exp-chart');
+  if (analyticsRevExpChartInstance) {
+    analyticsRevExpChartInstance.destroy();
+    analyticsRevExpChartInstance = null;
+  }
+  if (revExpCanvas) {
+    const currIdx = MONTHS_LIST.findIndex((m) => m.id === currentMonth);
+    const startIdx = Math.max(0, currIdx - 5);
+    const endIdx = Math.min(MONTHS_LIST.length, Math.max(startIdx + 6, currIdx + 1));
+    const sliceMonths = MONTHS_LIST.slice(startIdx, endIdx);
+
+    const mLabels = sliceMonths.map((m) => m.short);
+    const mReceitas = [];
+    const mDespesas = [];
+    sliceMonths.forEach((m) => {
+      const totals = getMonthFinancialTotals(m.id);
+      mReceitas.push(Math.round((totals.receitaLiquidaReal || 0) * 100) / 100);
+      mDespesas.push(Math.round(((totals.contasFixasVariaveis || 0) + (totals.cartoesAtivosMes || 0)) * 100) / 100);
+    });
+
+    analyticsRevExpChartInstance = new Chart(revExpCanvas, {
+      type: 'bar',
+      data: {
+        labels: mLabels,
+        datasets: [
+          { label: 'Receitas', data: mReceitas, backgroundColor: '#10b981', borderRadius: 6 },
+          { label: 'Despesas', data: mDespesas, backgroundColor: '#f43f5e', borderRadius: 6 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { boxWidth: 10, font: { size: 10, family: 'Inter' }, padding: 8 }
+          },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => ` ${ctx.dataset.label}: ${formatBRL(ctx.raw || 0)}`
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+          y: { grid: { color: '#f1f5f9' }, ticks: { font: { size: 10 }, callback: (v) => `R$ ${v}` } }
+        }
+      }
+    });
+  }
+}
+
+function renderVictorVsRafaWidget(allMonthTxs, statusFilter, cfg) {
+  const compareBy = cfg?.coupleCompareBy === 'lancadoPor' ? 'lancadoPor' : 'responsavel';
+  const btnResp = document.getElementById('btn-vr-by-responsavel');
+  const btnLanc = document.getElementById('btn-vr-by-lancadoPor');
+  const subEl = document.getElementById('analytics-vr-subtitle');
+
+  if (btnResp) {
+    btnResp.className = compareBy === 'responsavel'
+      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-emerald-700 shadow-2xs transition'
+      : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 transition';
+  }
+  if (btnLanc) {
+    btnLanc.className = compareBy === 'lancadoPor'
+      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-emerald-700 shadow-2xs transition'
+      : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 transition';
+  }
+  if (subEl) {
+    subEl.textContent = compareBy === 'lancadoPor'
+      ? 'Comparando por quem lançou cada despesa no app'
+      : 'Comparando despesas atribuídas a Victor vs Rafaela';
+  }
+
+  const expenses = filterTransactionsByStatusFilterHelper(allMonthTxs || [], statusFilter)
+    .filter((tx) => tx.tipo === 'despesa');
+
+  let victorVal = 0; let victorCount = 0; const victorCats = {};
+  let rafaVal = 0; let rafaCount = 0; const rafaCats = {};
+  let casaVal = 0; let gatosVal = 0;
+
+  expenses.forEach((tx) => {
+    const val = parseFloat(tx.valor) || 0;
+    const person = compareBy === 'lancadoPor' ? (tx.lancadoPor || 'Victor') : (tx.responsavel || 'Casa');
+    const cat = tx.categoria || 'Outros';
+    if (person === 'Victor') {
+      victorVal += val;
+      victorCount++;
+      victorCats[cat] = (victorCats[cat] || 0) + val;
+    } else if (person === 'Rafaela') {
+      rafaVal += val;
+      rafaCount++;
+      rafaCats[cat] = (rafaCats[cat] || 0) + val;
+    } else if (person === 'Gatos') {
+      gatosVal += val;
+    } else if (person === 'Casa') {
+      casaVal += val;
+    }
+  });
+
+  const duoTotal = victorVal + rafaVal;
+  const victorPct = duoTotal > 0 ? Math.round((victorVal / duoTotal) * 100) : 50;
+  const rafaPct = duoTotal > 0 ? (100 - victorPct) : 50;
+  const diff = Math.abs(victorVal - rafaVal);
+
+  const topCatText = (catsObj, count) => {
+    const top = Object.entries(catsObj).sort((a, b) => b[1] - a[1])[0];
+    if (!top) return `${count} lançamentos`;
+    return `${count} lanç. • Maior: ${top[0]}`;
+  };
+
+  const leaderEl = document.getElementById('analytics-vr-leader-banner');
+  if (leaderEl) {
+    if (duoTotal === 0) {
+      leaderEl.className = 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs sm:text-sm font-semibold text-slate-500';
+      leaderEl.innerHTML = `Nenhuma despesa individual registrada para Victor ou Rafaela neste mês (troque para <strong>"Quem lançou"</strong> acima se todos os gastos estiverem em <em>Casa</em>).`;
+    } else if (Math.abs(victorVal - rafaVal) < 0.01) {
+      leaderEl.className = 'p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs sm:text-sm font-bold text-indigo-900';
+      leaderEl.innerHTML = `🤝 Empate exato! Victor e Rafaela gastaram <strong>${formatBRL(victorVal)}</strong> cada um neste mês.`;
+    } else if (victorVal > rafaVal) {
+      leaderEl.className = 'p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-semibold text-emerald-950';
+      leaderEl.innerHTML = `🧔 <strong>Victor</strong> está gastando <strong class="text-emerald-700">${formatBRL(diff)} a mais</strong> que Rafaela neste mês (${victorPct}% × ${rafaPct}%).`;
+    } else {
+      leaderEl.className = 'p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-950';
+      leaderEl.innerHTML = `👩 <strong>Rafaela</strong> está gastando <strong class="text-rose-600">${formatBRL(diff)} a mais</strong> que Victor neste mês (${rafaPct}% × ${victorPct}%).`;
+    }
+  }
+
+  const vPctEl = document.getElementById('analytics-vr-victor-pct');
+  const rPctEl = document.getElementById('analytics-vr-rafa-pct');
+  const vBarEl = document.getElementById('analytics-vr-victor-bar');
+  const vValEl = document.getElementById('analytics-vr-victor-val');
+  const rValEl = document.getElementById('analytics-vr-rafa-val');
+  const vMetaEl = document.getElementById('analytics-vr-victor-meta');
+  const rMetaEl = document.getElementById('analytics-vr-rafa-meta');
+  const casaEl = document.getElementById('analytics-vr-casa-val');
+  const gatosEl = document.getElementById('analytics-vr-gatos-val');
+  const sharedNoteEl = document.getElementById('analytics-vr-shared-note');
+
+  if (vPctEl) vPctEl.textContent = `${victorPct}%`;
+  if (rPctEl) rPctEl.textContent = `${rafaPct}%`;
+  if (vBarEl) vBarEl.style.width = `${victorPct}%`;
+  if (vValEl) vValEl.textContent = formatBRL(victorVal);
+  if (rValEl) rValEl.textContent = formatBRL(rafaVal);
+  if (vMetaEl) vMetaEl.textContent = topCatText(victorCats, victorCount);
+  if (rMetaEl) rMetaEl.textContent = topCatText(rafaCats, rafaCount);
+  if (casaEl) casaEl.textContent = formatBRL(casaVal);
+  if (gatosEl) gatosEl.textContent = formatBRL(gatosVal);
+  if (sharedNoteEl) {
+    if (compareBy === 'lancadoPor') sharedNoteEl.classList.add('hidden');
+    else sharedNoteEl.classList.remove('hidden');
+  }
+}
 
 window.setAnalyticsFilterType = function(type) {
   analyticsFilterType = type || 'despesa';
@@ -10098,12 +10678,61 @@ function renderAnalyticsTab() {
   const tabEl = document.getElementById('tab-analytics');
   if (!tabEl) return;
 
+  ensureDashboardConfigSetup();
+  const cfg = getDashboardConfig();
+  const widgets = cfg.widgets || DEFAULT_DASHBOARD_CONFIG.widgets;
+
+  // Sincroniza visibilidade dos blocos configuráveis
+  const toggleWidget = (elId, visible) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (visible) el.classList.remove('hidden');
+    else el.classList.add('hidden');
+  };
+  toggleWidget('analytics-widget-receita-despesa', widgets.receitaDespesa !== false);
+  toggleWidget('analytics-widget-victor-rafa', widgets.victorVsRafa !== false);
+  toggleWidget('analytics-widget-categorias', widgets.categorias !== false);
+  toggleWidget('analytics-kpis-row', widgets.categorias !== false);
+  toggleWidget('analytics-widget-responsaveis', widgets.responsaveis !== false);
+  toggleWidget('analytics-widget-forma-pagamento', widgets.formaPagamento !== false);
+
+  // Sincroniza estado visual dos botões de modo e estilo de gráfico
+  ['categorias', 'receita_despesa', 'victor_rafa', 'forma_pagamento'].forEach((m) => {
+    const btn = document.getElementById(`analytics-mode-${m}`);
+    if (!btn) return;
+    btn.className = m === analyticsViewMode
+      ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs transition whitespace-nowrap'
+      : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition whitespace-nowrap';
+  });
+  const btnD = document.getElementById('analytics-chart-btn-doughnut');
+  const btnB = document.getElementById('analytics-chart-btn-bar');
+  if (btnD) {
+    btnD.className = analyticsChartType === 'doughnut'
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1';
+  }
+  if (btnB) {
+    btnB.className = analyticsChartType === 'bar'
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-2xs transition flex items-center gap-1'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-1';
+  }
+
   const monthObj = MONTHS_LIST.find((m) => m.id === currentMonth);
   const monthLabelEl = document.getElementById('analytics-month-label');
   if (monthLabelEl) monthLabelEl.textContent = monthObj ? monthObj.label : currentMonth;
 
   const pausedCardIds = getPausedCardIds();
-  let txs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && !isPausedCardTransaction(tx, pausedCardIds));
+  const allMonthOperationalTxs = (dbState.transactions || []).filter((tx) => tx.mes === currentMonth && !isPausedCardTransaction(tx, pausedCardIds));
+
+  // Renderiza Widgets Receita x Despesa e Victor x Rafaela
+  if (widgets.receitaDespesa !== false) {
+    renderReceitaDespesaWidget(allMonthOperationalTxs, analyticsFilterStatus);
+  }
+  if (widgets.victorVsRafa !== false) {
+    renderVictorVsRafaWidget(allMonthOperationalTxs, analyticsFilterStatus, cfg);
+  }
+
+  let txs = [...allMonthOperationalTxs];
 
   // Filtro de Tipo
   if (analyticsFilterType === 'despesa') {
@@ -10113,24 +10742,17 @@ function renderAnalyticsTab() {
   }
 
   // Filtro de Status
-  if (analyticsFilterStatus !== 'all') {
-    txs = txs.filter((tx) => {
-      const info = getTransactionStatusInfo(tx);
-      if (analyticsFilterStatus === 'pendente') return info.statusKey === 'pendente' || info.statusKey === 'hoje';
-      if (analyticsFilterStatus === 'atrasado') return info.statusKey === 'atrasado';
-      if (analyticsFilterStatus === 'pago') return info.statusKey === 'pago';
-      return true;
-    });
-  }
+  txs = filterTransactionsByStatusFilterHelper(txs, analyticsFilterStatus);
 
   // Filtro de Responsável
   if (analyticsFilterResp !== 'all') {
     txs = txs.filter((tx) => (tx.responsavel || 'Casa') === analyticsFilterResp);
   }
 
-  // Agrupamento exato por categoria
+  // Agrupamento exato por categoria, responsável e forma de pagamento
   const groupedMap = {};
   const respTotals = {};
+  const paymentTotals = {};
   let grandTotal = 0;
 
   txs.forEach((tx) => {
@@ -10138,9 +10760,12 @@ function renderAnalyticsTab() {
     const catName = (tx.categoria || 'Sem Categoria').trim();
     const statusInfo = getTransactionStatusInfo(tx);
     const resp = tx.responsavel || 'Casa';
+    const linkedCardId = getLinkedCardId(tx);
+    const payKey = linkedCardId || tx.formaPagamento || 'pix';
 
     grandTotal += val;
     respTotals[resp] = (respTotals[resp] || 0) + val;
+    paymentTotals[payKey] = (paymentTotals[payKey] || 0) + val;
 
     if (!groupedMap[catName]) {
       groupedMap[catName] = {
@@ -10195,35 +10820,63 @@ function renderAnalyticsTab() {
   const avgPerCat = sortedCategories.length > 0 ? (grandTotal / sortedCategories.length) : 0;
   if (kpiAvg) kpiAvg.textContent = `Média: ${formatBRL(avgPerCat)} / categoria`;
 
-  // Renderiza o Gráfico Interativo (Rosca ou Barras)
+  // Renderiza o Gráfico Principal Interativo conforme o modo selecionado
   const canvas = document.getElementById('analytics-category-chart');
   const emptyEl = document.getElementById('analytics-chart-empty');
+  const mainChartTitle = document.getElementById('analytics-main-chart-title');
+  const mainChartSub = document.getElementById('analytics-main-chart-sub');
+
+  const builtMain = buildDashboardChartData(analyticsViewMode, txs, allMonthOperationalTxs, {
+    ...cfg,
+    statusOverride: analyticsFilterStatus
+  });
+  if (mainChartTitle) mainChartTitle.textContent = builtMain.title;
+  if (mainChartSub) mainChartSub.textContent = builtMain.subtitle;
+
   if (analyticsChartInstance) {
     analyticsChartInstance.destroy();
     analyticsChartInstance = null;
   }
 
-  if (canvas) {
-    if (sortedCategories.length === 0) {
+  if (canvas && widgets.categorias !== false) {
+    const chartItems = builtMain.items || [];
+    const chartTotal = chartItems.reduce((acc, i) => acc + (i.value || 0), 0);
+
+    if (chartItems.length === 0) {
       if (emptyEl) emptyEl.classList.remove('hidden');
       canvas.style.display = 'none';
     } else {
       if (emptyEl) emptyEl.classList.add('hidden');
       canvas.style.display = 'block';
 
-      const chartLabels = sortedCategories.map((c) => `${c.meta.icon || '🏷️'} ${c.name}`);
-      const chartRawNames = sortedCategories.map((c) => c.name);
-      const chartData = sortedCategories.map((c) => Math.round(c.total * 100) / 100);
-      const chartColors = sortedCategories.map((c) => c.meta.color || '#64748b');
+      const chartLabels = chartItems.map((i) => i.label);
+      const chartData = chartItems.map((i) => i.value);
+      const chartColors = chartItems.map((i) => i.color);
 
       const handleSelectIndex = (idx) => {
-        if (idx === undefined || idx === null || idx < 0 || idx >= chartRawNames.length) return;
-        const selectedCat = chartRawNames[idx];
-        filterTransactionsByCategory(selectedCat, {
-          type: analyticsFilterType,
-          status: analyticsFilterStatus,
-          fromAnalytics: true
-        });
+        if (idx === undefined || idx === null || idx < 0 || idx >= chartItems.length) return;
+        const action = chartItems[idx].action;
+        if (!action) return;
+        if (action.kind === 'category') {
+          filterTransactionsByCategory(action.value, {
+            type: analyticsFilterType,
+            status: analyticsFilterStatus,
+            fromAnalytics: true
+          });
+        } else if (action.kind === 'receita') {
+          filterTransactionsByKPI('receitas');
+        } else if (action.kind === 'despesa') {
+          activeBudgetRoleFilter = null;
+          switchTab('transactions');
+          const typeSel = document.getElementById('filter-type');
+          if (typeSel) typeSel.value = 'despesa';
+          renderTransactionsTab();
+          showToast('Filtrando extrato por: Despesas', 'info');
+        } else if (action.kind === 'person') {
+          filterTransactionsByPerson(action.value, action.by);
+        } else if (action.kind === 'payment') {
+          filterTransactionsByPaymentMethod(action.value);
+        }
       };
 
       const isBar = analyticsChartType === 'bar';
@@ -10233,7 +10886,7 @@ function renderAnalyticsTab() {
         data: {
           labels: chartLabels,
           datasets: [{
-            label: totalLabelMap[analyticsFilterType] || 'Valor',
+            label: builtMain.title,
             data: chartData,
             backgroundColor: chartColors,
             borderWidth: isBar ? 0 : 2,
@@ -10291,7 +10944,7 @@ function renderAnalyticsTab() {
               callbacks: {
                 label: (ctx) => {
                   const val = ctx.raw || 0;
-                  const pct = grandTotal > 0 ? ((val / grandTotal) * 100).toFixed(1) : '0.0';
+                  const pct = chartTotal > 0 ? ((val / chartTotal) * 100).toFixed(1) : '0.0';
                   return ` ${ctx.label}: ${formatBRL(val)} (${pct}%) — Clique p/ extrato`;
                 }
               }
@@ -10368,7 +11021,7 @@ function renderAnalyticsTab() {
     }
   }
 
-  // Renderiza Distribuição por Responsável
+  // Renderiza Distribuição por Responsável (Clicável)
   const respContainer = document.getElementById('analytics-resp-breakdown');
   if (respContainer) {
     const respEmojis = { Casa: '🏡', Victor: '🧔', Rafaela: '👩', Gatos: '🐾', Terceiros: '🤝' };
@@ -10380,10 +11033,38 @@ function renderAnalyticsTab() {
       respContainer.innerHTML = respEntries.map(([resp, total]) => {
         const pct = grandTotal > 0 ? ((total / grandTotal) * 100).toFixed(1) : '0.0';
         return `
-          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+          <div data-person="${escapeHTML(resp)}" onclick="filterTransactionsByPerson(this.dataset.person, 'responsavel')" class="p-3.5 rounded-2xl bg-slate-50 hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
             <div class="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
-              <span>${respEmojis[resp] || '📌'} ${escapeHTML(resp)}</span>
+              <span class="group-hover:text-emerald-800">${respEmojis[resp] || '📌'} ${escapeHTML(resp)}</span>
               <span class="text-[11px] text-emerald-700">${pct}%</span>
+            </div>
+            <p class="text-sm sm:text-base font-extrabold font-display text-slate-900">${formatBRL(total)}</p>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  // Renderiza Distribuição por Forma de Pagamento (Clicável)
+  const payContainer = document.getElementById('analytics-payment-breakdown');
+  if (payContainer) {
+    const cardMap = {};
+    (dbState.cards || []).forEach((c) => { cardMap[c.id] = c; });
+    const payEntries = Object.entries(paymentTotals).sort((a, b) => b[1] - a[1]);
+
+    if (payEntries.length === 0) {
+      payContainer.innerHTML = `<div class="col-span-full text-center text-xs text-slate-400 py-3">Sem dados para o filtro selecionado.</div>`;
+    } else {
+      payContainer.innerHTML = payEntries.map(([payKey, total]) => {
+        const pct = grandTotal > 0 ? ((total / grandTotal) * 100).toFixed(1) : '0.0';
+        const label = payKey === 'pix'
+          ? '⚡ Pix'
+          : (payKey === 'dinheiro' ? '💵 Débito' : `💳 ${cardMap[payKey]?.nome || 'Cartão'}`);
+        return `
+          <div data-pay="${escapeHTML(payKey)}" onclick="filterTransactionsByPaymentMethod(this.dataset.pay)" class="p-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 cursor-pointer transition group">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-700 mb-1 gap-1">
+              <span class="truncate group-hover:text-indigo-800">${escapeHTML(label)}</span>
+              <span class="text-[11px] text-indigo-700 shrink-0">${pct}%</span>
             </div>
             <p class="text-sm sm:text-base font-extrabold font-display text-slate-900">${formatBRL(total)}</p>
           </div>
@@ -10907,7 +11588,8 @@ function renderTransactionsTab() {
     filtered = filtered.filter((tx) => 
       tx.descricao.toLowerCase().includes(searchVal) ||
       (tx.categoria || '').toLowerCase().includes(searchVal) ||
-      (tx.responsavel && tx.responsavel.toLowerCase().includes(searchVal))
+      (tx.responsavel && tx.responsavel.toLowerCase().includes(searchVal)) ||
+      (tx.lancadoPor && tx.lancadoPor.toLowerCase().includes(searchVal))
     );
   }
 
@@ -16768,6 +17450,7 @@ function importBackupJSON(event) {
         ensureEmergencyFundSetup();
         ensureCategoriesSetup();
         ensureBudgetsSetup();
+        ensureDashboardConfigSetup();
         ensureMonthsSetup();
         normalizeCardLinksInDatabase();
         saveDatabase(currentUser);
@@ -16811,6 +17494,7 @@ function resetToFactoryData() {
     ensureEmergencyFundSetup();
     ensureCategoriesSetup();
     ensureBudgetsSetup();
+    ensureDashboardConfigSetup();
     ensureMonthsSetup();
     saveDatabase(currentUser);
     showToast('Dados restaurados para o padrão!', 'info');
