@@ -6832,10 +6832,58 @@ function renderSettingsCategoriesPreview() {
 // ============================================================
 
 const DEFAULT_BUDGET_SETTINGS = {
-  alertThresholdPct: 80, // % a partir do qual fica amarelo (Atenção)
-  countMode: 'all',      // 'all' (Pagas + Pendentes) | 'paid' (Somente Já Pagas)
-  showSummaryBar: true   // Exibir barra de total combinado dos tetos
+  alertThresholdPct: 80,   // % a partir do qual dispara alerta amarelo (50% a 95%)
+  countMode: 'all',        // 'all' (Pagas + Pendentes) | 'paid' (Somente Já Pagas)
+  showSummaryBar: true,    // Exibir barra de total combinado dos tetos
+  includeActiveCards: true,  // true = inclui cartões ativos; false = apenas Pix, débito, boleto e dinheiro
+  enableAlertsAndBell: true  // true = exibe aviso amarelo/vermelho e notificação no sino
 };
+
+const ESSENTIAL_CATEGORY_KEYWORDS = [
+  'moradia', 'aluguel', 'condomínio', 'condominio',
+  'mercado', 'supermercado', 'feira',
+  'contas de consumo', 'contas da casa', 'energia', 'luz', 'água', 'agua', 'internet',
+  'transporte', 'combustível', 'combustivel', 'uber',
+  'saúde', 'saude', 'farmácia', 'farmacia', 'plano de saúde',
+  'educação', 'educacao'
+];
+
+function isEssentialCategory(cat) {
+  if (!cat) return false;
+  const name = (typeof cat === 'string' ? cat : (cat.name || '')).toLowerCase();
+  const role = typeof cat === 'object' ? (cat.role || '') : '';
+  if (role === 'mercado') return true;
+  return ESSENTIAL_CATEGORY_KEYWORDS.some((kw) => name.includes(kw));
+}
+
+function getBudgetConfigurableCategories() {
+  const all = getAllCategories().filter((c) => {
+    const role = (c.role || '').toLowerCase();
+    return role !== 'receita' && role !== 'terceiros' && role !== 'emergency';
+  });
+  // Ordena colocando categorias essenciais primeiro na ordem natural, seguidas das demais
+  const essentials = [];
+  const others = [];
+  all.forEach((c) => {
+    if (isEssentialCategory(c)) essentials.push(c);
+    else others.push(c);
+  });
+  return [...essentials, ...others];
+}
+
+function isTxEligibleForBudgets(tx, settings = null, cardIdsSet = null) {
+  if (!tx || tx.tipo !== 'despesa') return false;
+  const cfg = settings || getBudgetSettings();
+  if (cfg.countMode === 'paid' && tx.status !== 'pago' && tx.status !== 'recebido') {
+    return false;
+  }
+  if (cfg.includeActiveCards === false) {
+    const linkedCard = getLinkedCardId(tx);
+    if (linkedCard) return false;
+    if (cardIdsSet && cardIdsSet.has(tx.formaPagamento)) return false;
+  }
+  return true;
+}
 
 function buildDefaultBudgetItems(legacyBudgets = null) {
   const b = legacyBudgets || DEFAULT_DATABASE.budgets || { pets: 280, mercado: 1200, delivery: 350, lazer: 200 };
@@ -6919,6 +6967,14 @@ function ensureBudgetsSetup() {
     }
     if (typeof dbState.budgetSettings.showSummaryBar !== 'boolean') {
       dbState.budgetSettings.showSummaryBar = true;
+      changed = true;
+    }
+    if (typeof dbState.budgetSettings.includeActiveCards !== 'boolean') {
+      dbState.budgetSettings.includeActiveCards = true;
+      changed = true;
+    }
+    if (typeof dbState.budgetSettings.enableAlertsAndBell !== 'boolean') {
+      dbState.budgetSettings.enableAlertsAndBell = true;
       changed = true;
     }
   }
@@ -9115,6 +9171,7 @@ function switchActiveUserFast() {
 
 window.toggleHamburgerMenu = function(event) {
   if (event && event.stopPropagation) event.stopPropagation();
+  closeNotificationBell();
   const menu = document.getElementById('header-hamburger-menu');
   if (!menu) return;
   menu.classList.toggle('hidden');
@@ -9125,23 +9182,202 @@ window.closeHamburgerMenu = function() {
   if (menu) menu.classList.add('hidden');
 };
 
+window.toggleNotificationBell = function(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  closeHamburgerMenu();
+  const menu = document.getElementById('header-notifications-menu');
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden');
+  if (willOpen) {
+    renderNotificationBell();
+  }
+};
+
+window.closeNotificationBell = function() {
+  const menu = document.getElementById('header-notifications-menu');
+  if (menu) menu.classList.add('hidden');
+};
+
 document.addEventListener('click', (e) => {
   const menu = document.getElementById('header-hamburger-menu');
-  if (!menu || menu.classList.contains('hidden')) return;
-  if (!menu.contains(e.target) && !e.target.closest('.hamburger-toggle-btn')) {
-    menu.classList.add('hidden');
+  if (menu && !menu.classList.contains('hidden')) {
+    if (!menu.contains(e.target) && !e.target.closest('.hamburger-toggle-btn')) {
+      menu.classList.add('hidden');
+    }
+  }
+  const notifMenu = document.getElementById('header-notifications-menu');
+  if (notifMenu && !notifMenu.classList.contains('hidden')) {
+    if (!notifMenu.contains(e.target) && !e.target.closest('.notification-bell-btn')) {
+      notifMenu.classList.add('hidden');
+    }
   }
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeHamburgerMenu();
+    closeNotificationBell();
   }
 });
+
+function renderNotificationBell() {
+  if (!dbState) return;
+  ensureBudgetsSetup();
+
+  const settings = getBudgetSettings();
+  const monthTxs = getTransactionsForMonth(currentMonth);
+  const allCardIds = new Set((dbState.cards || []).map((c) => c.id));
+  const alerts = [];
+
+  // 1. Alertas de Tetos de Gasto (somente quando "Alertas visuais e no sino" estiver ativo)
+  if (settings.enableAlertsAndBell !== false) {
+    const eligibleTxs = monthTxs.filter((tx) => isTxEligibleForBudgets(tx, settings, allCardIds));
+    const globalAlertPct = parseInt(settings.alertThresholdPct, 10) || 80;
+    const activeItems = getBudgetItems().filter((item) => item.active !== false && (parseFloat(item.limit) || 0) > 0);
+
+    activeItems.forEach((item) => {
+      const spent = Math.round(
+        eligibleTxs
+          .filter((tx) => txMatchesBudgetItem(tx, item))
+          .reduce((acc, tx) => acc + (parseFloat(tx.valor) || 0), 0) * 100
+      ) / 100;
+      const limit = parseFloat(item.limit) || 0;
+      if (limit <= 0) return;
+
+      const pct = Math.round((spent / limit) * 100);
+      const alertAt = (item.alertPct !== null && item.alertPct !== undefined && !isNaN(parseInt(item.alertPct, 10)))
+        ? parseInt(item.alertPct, 10)
+        : globalAlertPct;
+
+      if (spent > limit || pct >= 100) {
+        const diff = Math.max(0, spent - limit);
+        alerts.push({
+          severity: 'danger',
+          title: `${item.name} excedeu o teto (${pct}%)`,
+          detail: diff > 0
+            ? `${formatBRL(spent)} de ${formatBRL(limit)} • Acima em ${formatBRL(diff)}`
+            : `${formatBRL(spent)} de ${formatBRL(limit)} • Limite atingido`,
+          action: `closeNotificationBell(); filterTransactionsByBudget('${escapeHTML(item.id)}')`
+        });
+      } else if (pct >= alertAt) {
+        alerts.push({
+          severity: 'warning',
+          title: `${item.name} em atenção (${pct}%)`,
+          detail: `${formatBRL(spent)} de ${formatBRL(limit)} • Restam ${formatBRL(Math.max(0, limit - spent))}`,
+          action: `closeNotificationBell(); filterTransactionsByBudget('${escapeHTML(item.id)}')`
+        });
+      }
+    });
+  }
+
+  // 2. Alertas de Contas em Atraso ou Vencendo Hoje no mês atual
+  let overdueCount = 0;
+  let overdueSum = 0;
+  let dueTodayCount = 0;
+  let dueTodaySum = 0;
+
+  monthTxs.forEach((tx) => {
+    if (tx.tipo !== 'despesa') return;
+    const info = getTransactionStatusInfo(tx);
+    const val = parseFloat(tx.valor) || 0;
+    if (info.statusKey === 'atrasado') {
+      overdueCount++;
+      overdueSum += val;
+    } else if (info.statusKey === 'hoje') {
+      dueTodayCount++;
+      dueTodaySum += val;
+    }
+  });
+
+  if (overdueCount > 0) {
+    alerts.push({
+      severity: 'danger',
+      title: `${overdueCount} conta(s) em atraso`,
+      detail: `Total pendente vencido: ${formatBRL(overdueSum)}`,
+      action: `closeNotificationBell(); filterTransactionsByStatus('atrasado')`
+    });
+  }
+  if (dueTodayCount > 0) {
+    alerts.push({
+      severity: 'warning',
+      title: `${dueTodayCount} conta(s) vencem hoje`,
+      detail: `Valor previsto para hoje: ${formatBRL(dueTodaySum)}`,
+      action: `closeNotificationBell(); filterTransactionsByStatus('pendente')`
+    });
+  }
+
+  // Ordena alertas críticos (vermelhos) primeiro
+  alerts.sort((a, b) => (a.severity === 'danger' ? 0 : 1) - (b.severity === 'danger' ? 0 : 1));
+
+  const hasDanger = alerts.some((a) => a.severity === 'danger');
+  const count = alerts.length;
+
+  // Atualiza badges do sino (mobile + desktop)
+  document.querySelectorAll('.header-bell-badge').forEach((badge) => {
+    if (count > 0) {
+      badge.textContent = count > 9 ? '9+' : String(count);
+      badge.className = `header-bell-badge absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold text-white flex items-center justify-center shadow-sm ${
+        hasDanger ? 'bg-rose-600' : 'bg-amber-500'
+      }`;
+    } else {
+      badge.className = 'header-bell-badge hidden';
+    }
+  });
+
+  const listEl = document.getElementById('header-notifications-list');
+  const subtitleEl = document.getElementById('header-notifications-subtitle');
+  if (subtitleEl) {
+    const mObj = MONTHS_LIST.find((m) => m.id === currentMonth);
+    subtitleEl.textContent = `${mObj ? mObj.short : currentMonth} • ${
+      settings.enableAlertsAndBell !== false ? `Alerta em ${settings.alertThresholdPct || 80}%` : 'Alertas de teto silenciados'
+    }`;
+  }
+  if (!listEl) return;
+
+  if (alerts.length === 0) {
+    listEl.innerHTML = `
+      <div class="p-5 text-center space-y-1.5">
+        <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto text-base">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <p class="text-xs font-bold text-slate-700">Tudo sob controle!</p>
+        <p class="text-[11px] text-slate-400">
+          ${settings.enableAlertsAndBell !== false
+            ? 'Nenhum teto de gasto atingiu o alerta e nenhuma conta está em atraso.'
+            : 'Os alertas de teto estão desativados nas configurações.'}
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = alerts.map((al) => {
+    const isDanger = al.severity === 'danger';
+    return `
+      <button type="button" onclick="${al.action}" class="w-full p-3 text-left rounded-xl border transition flex items-start gap-2.5 ${
+        isDanger
+          ? 'bg-rose-50/70 hover:bg-rose-50 border-rose-200/80'
+          : 'bg-amber-50/70 hover:bg-amber-50 border-amber-200/80'
+      }">
+        <span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 text-xs ${
+          isDanger ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600'
+        }">
+          <i class="fa-solid ${isDanger ? 'fa-triangle-exclamation' : 'fa-bell'}"></i>
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-bold ${isDanger ? 'text-rose-900' : 'text-amber-900'} leading-snug">${escapeHTML(al.title)}</p>
+          <p class="text-[11px] ${isDanger ? 'text-rose-700/90' : 'text-amber-800/85'} mt-0.5">${escapeHTML(al.detail)}</p>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
 
 function switchTab(tabId) {
   currentTab = tabId;
   closeHamburgerMenu();
+  closeNotificationBell();
 
   if (tabId !== 'transactions') {
     cameFromAnalytics = false;
@@ -9251,6 +9487,7 @@ function refreshAllUI() {
   renderSimulatorTab();
   renderThirdPartyTab();
   renderSettingsMonthsManager();
+  renderNotificationBell();
   refreshAIChatContext();
 }
 
@@ -9918,32 +10155,31 @@ function renderBudgetsProgress(monthTxs) {
 
   const settings = getBudgetSettings();
   const allItems = getBudgetItems();
-  const activeItems = allItems.filter((item) => item.active !== false);
+  const activeItems = allItems.filter((item) => item.active !== false && (parseFloat(item.limit) || 0) > 0);
+  const allCardIds = new Set((dbState?.cards || []).map((c) => c.id));
+  const alertsEnabled = settings.enableAlertsAndBell !== false;
+  const includeCards = settings.includeActiveCards !== false;
 
   if (modePill) {
-    modePill.textContent = settings.countMode === 'paid' ? 'Somente Pagas' : 'Pagas + Pendentes';
+    const modeLabel = settings.countMode === 'paid' ? 'Somente Pagas' : 'Pagas + Pendentes';
+    modePill.textContent = includeCards ? `${modeLabel} • Com cartões` : `${modeLabel} • Sem cartões`;
   }
 
-  // Filtra despesas conforme modo configurado (todas ou somente pagas)
-  const eligibleTxs = (monthTxs || []).filter((tx) => {
-    if (tx.tipo !== 'despesa') return false;
-    if (settings.countMode === 'paid') {
-      return tx.status === 'pago' || tx.status === 'recebido';
-    }
-    return true;
-  });
+  // Filtra despesas conforme regras configuradas (pagas/pendentes e inclusão de cartões)
+  const eligibleTxs = (monthTxs || []).filter((tx) => isTxEligibleForBudgets(tx, settings, allCardIds));
 
   if (activeItems.length === 0) {
     if (summaryBox) summaryBox.classList.add('hidden');
     container.innerHTML = `
       <div class="p-6 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 space-y-2">
         <p class="text-xs font-bold text-slate-700">Nenhum teto mensal ativo no momento</p>
-        <p class="text-[11px] text-slate-500">Clique em <strong>Configurar</strong> para criar ou ativar limites de gastos por categoria.</p>
+        <p class="text-[11px] text-slate-500">Clique em <strong>Configurar</strong> para definir limites por categoria e alertas.</p>
         <button type="button" onclick="openBudgetsModal()" class="mt-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
-          <i class="fa-solid fa-plus mr-1"></i>Configurar Tetos
+          <i class="fa-solid fa-sliders mr-1"></i>Configurar Tetos
         </button>
       </div>
     `;
+    renderNotificationBell();
     return;
   }
 
@@ -9969,36 +10205,48 @@ function renderBudgetsProgress(monthTxs) {
     let barColorClass = 'bg-emerald-500';
     let statusText = limit > 0 ? `Restam ${formatBRL(Math.max(0, limit - spent))}` : 'Sem limite definido';
     let statusClass = 'text-emerald-700';
+    let cardBorderClass = 'border-slate-200/80 hover:border-emerald-300 bg-slate-50 hover:bg-emerald-50/50';
+    let alertBadgeHtml = '';
 
     if (limit > 0 && spent > limit) {
-      barColorClass = 'bg-rose-500';
+      if (alertsEnabled) {
+        barColorClass = 'bg-rose-500';
+        statusClass = 'text-rose-600 font-semibold';
+        cardBorderClass = 'border-rose-200/90 hover:border-rose-300 bg-rose-50/35 hover:bg-rose-50/60';
+        alertBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-rose-100 text-rose-700 uppercase">Excedido</span>`;
+      } else {
+        barColorClass = 'bg-slate-500';
+        statusClass = 'text-slate-600 font-semibold';
+      }
       statusText = `Excedeu em ${formatBRL(spent - limit)}`;
-      statusClass = 'text-rose-600 font-semibold';
     } else if (limit > 0 && pct >= alertAt) {
-      barColorClass = 'bg-amber-500';
-      statusText = `Atenção (${alertAt}%+): restam ${formatBRL(Math.max(0, limit - spent))}`;
-      statusClass = 'text-amber-700 font-medium';
+      if (alertsEnabled) {
+        barColorClass = 'bg-amber-500';
+        statusText = `Atenção (${alertAt}%+): restam ${formatBRL(Math.max(0, limit - spent))}`;
+        statusClass = 'text-amber-700 font-medium';
+        cardBorderClass = 'border-amber-200/90 hover:border-amber-300 bg-amber-50/30 hover:bg-amber-50/60';
+        alertBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-amber-100 text-amber-800 uppercase">Alerta ${alertAt}%</span>`;
+      } else {
+        statusText = `Restam ${formatBRL(Math.max(0, limit - spent))}`;
+      }
     }
 
-    const catCount = Array.isArray(item.categories) ? item.categories.length : 0;
-    const catHint = catCount > 0
-      ? `<span class="text-[10px] text-slate-400 font-normal hidden sm:inline">(${catCount === 1 ? escapeHTML(item.categories[0]) : `${catCount} categorias`})</span>`
-      : '';
+    const catDotColor = item.color || getCategoryMeta(item.categories?.[0] || item.name)?.color || '#10b981';
 
     return `
-      <div onclick="filterTransactionsByBudget('${escapeHTML(item.id)}')" class="p-3.5 rounded-xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-300 cursor-pointer transition group">
+      <div onclick="filterTransactionsByBudget('${escapeHTML(item.id)}')" class="p-3.5 rounded-xl border cursor-pointer transition group ${cardBorderClass}">
         <div class="flex items-center justify-between gap-2 mb-1.5">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="text-base shrink-0">${escapeHTML(item.icon || '🎯')}</span>
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHTML(catDotColor)}"></span>
             <span class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition truncate">${escapeHTML(item.name)}</span>
-            ${catHint}
+            ${alertBadgeHtml}
           </div>
           <div class="text-right shrink-0">
             <span class="text-xs font-bold text-slate-900">${formatBRL(spent)}</span>
             <span class="text-[11px] text-slate-400 font-normal"> / <span>${formatBRL(limit)}</span></span>
           </div>
         </div>
-        <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+        <div class="w-full h-2.5 bg-slate-200/90 rounded-full overflow-hidden">
           <div class="h-full ${barColorClass} rounded-full transition-all duration-500" style="width: ${Math.min(pct, 100)}%"></div>
         </div>
         <div class="flex justify-between items-center text-[11px] mt-1">
@@ -10024,20 +10272,22 @@ function renderBudgetsProgress(monthTxs) {
       if (sumTotalEl) sumTotalEl.textContent = formatBRL(totalCombinedLimit);
       if (sumPctEl) {
         sumPctEl.textContent = `${totalPct}%`;
-        sumPctEl.className = totalPct > 100
+        sumPctEl.className = (alertsEnabled && totalPct > 100)
           ? 'ml-1.5 text-[11px] font-bold text-rose-600'
-          : (totalPct >= globalAlertPct ? 'ml-1.5 text-[11px] font-bold text-amber-700' : 'ml-1.5 text-[11px] font-bold text-emerald-700');
+          : ((alertsEnabled && totalPct >= globalAlertPct) ? 'ml-1.5 text-[11px] font-bold text-amber-700' : 'ml-1.5 text-[11px] font-bold text-emerald-700');
       }
       if (sumBarEl) {
         sumBarEl.style.width = `${Math.min(totalPct, 100)}%`;
-        sumBarEl.className = totalPct > 100
+        sumBarEl.className = (alertsEnabled && totalPct > 100)
           ? 'h-full bg-rose-500 rounded-full transition-all duration-500'
-          : (totalPct >= globalAlertPct ? 'h-full bg-amber-500 rounded-full transition-all duration-500' : 'h-full bg-emerald-500 rounded-full transition-all duration-500');
+          : ((alertsEnabled && totalPct >= globalAlertPct) ? 'h-full bg-amber-500 rounded-full transition-all duration-500' : 'h-full bg-emerald-500 rounded-full transition-all duration-500');
       }
     } else {
       summaryBox.classList.add('hidden');
     }
   }
+
+  renderNotificationBell();
 }
 
 function filterTransactionsByStatusFilterHelper(txs, statusFilter) {
@@ -11521,7 +11771,9 @@ function renderTransactionsTab() {
       (b) => b.id === activeBudgetRoleFilter || b.legacyRole === activeBudgetRoleFilter
     );
     if (budgetItem) {
-      filtered = filtered.filter((tx) => txMatchesBudgetItem(tx, budgetItem));
+      const bSettings = getBudgetSettings();
+      const allCardIds = new Set((dbState?.cards || []).map((c) => c.id));
+      filtered = filtered.filter((tx) => txMatchesBudgetItem(tx, budgetItem) && isTxEligibleForBudgets(tx, bSettings, allCardIds));
     } else {
       const roleKey = activeBudgetRoleFilter;
       filtered = filtered.filter((tx) => {
@@ -16972,8 +17224,109 @@ function handleDeleteCard() {
 // 12. MODAL: CONFIGURAÇÕES DOS TETOS MENSAIS DE GASTOS
 // ============================================================
 
-let budgetEditorDraft = [];
-let newBudgetSelectedCats = new Set();
+let budgetCategoryDraft = [];
+
+function getBudgetModalMonthSpendByCategory(includeActiveCards) {
+  const monthTxs = getTransactionsForMonth(currentMonth);
+  const currentSettings = getBudgetSettings();
+  const tempSettings = {
+    ...currentSettings,
+    includeActiveCards: !!includeActiveCards
+  };
+  const allCardIds = new Set((dbState?.cards || []).map((c) => c.id));
+  const map = {};
+
+  monthTxs.forEach((tx) => {
+    if (!isTxEligibleForBudgets(tx, tempSettings, allCardIds)) return;
+    const key = (tx.categoria || '').trim().toLowerCase();
+    if (!key) return;
+    map[key] = (map[key] || 0) + (parseFloat(tx.valor) || 0);
+  });
+
+  Object.keys(map).forEach((k) => {
+    map[k] = Math.round(map[k] * 100) / 100;
+  });
+  return map;
+}
+
+function buildBudgetCategoryDraftFromItems(itemsList) {
+  const cats = getBudgetConfigurableCategories();
+  const items = Array.isArray(itemsList) ? itemsList : [];
+  const usedLegacyMultiIds = new Set();
+
+  return cats.map((cat) => {
+    const catLower = (cat.name || '').trim().toLowerCase();
+
+    // 1. Prioriza teto dedicado (1 categoria) que corresponde exatamente a esta categoria
+    let matched = items.find((item) => {
+      const itemCats = Array.isArray(item.categories) ? item.categories : [];
+      return itemCats.length === 1 && (itemCats[0] || '').trim().toLowerCase() === catLower;
+    });
+
+    // 2. Fallback: teto legado com múltiplas categorias (atribui apenas à primeira categoria correspondente para não duplicar o limite)
+    if (!matched) {
+      matched = items.find((item) => {
+        if (usedLegacyMultiIds.has(item.id)) return false;
+        const itemCats = Array.isArray(item.categories) ? item.categories : [];
+        if (itemCats.length > 1) {
+          const hit = itemCats.some((c) => (c || '').trim().toLowerCase() === catLower);
+          if (hit) {
+            usedLegacyMultiIds.add(item.id);
+            return true;
+          }
+        }
+        return false;
+      });
+    }
+
+    const limitVal = matched ? (Math.round((parseFloat(matched.limit) || 0) * 100) / 100) : 0;
+    const isChecked = matched ? (matched.active !== false && limitVal > 0) : false;
+
+    return {
+      catId: cat.id || `cat_${catLower}`,
+      catName: cat.name,
+      icon: cat.icon || '🏷️',
+      color: cat.color || '#10b981',
+      role: cat.role || null,
+      isEssential: isEssentialCategory(cat),
+      checked: isChecked,
+      limit: limitVal,
+      existingItemId: matched ? matched.id : null
+    };
+  });
+}
+
+function syncBudgetAlertSliderUI(rawPct) {
+  const pct = Math.min(95, Math.max(50, parseInt(rawPct, 10) || 80));
+  const slider = document.getElementById('budget-cfg-alert-slider');
+  const badge = document.getElementById('budget-cfg-alert-badge');
+  const bellLabel = document.getElementById('budget-cfg-bell-pct-label');
+
+  if (slider) {
+    slider.value = String(pct);
+    const fillPct = ((pct - 50) / (95 - 50)) * 100;
+    slider.style.setProperty('--slider-pct', `${fillPct.toFixed(2)}%`);
+  }
+  if (badge) badge.textContent = `${pct}%`;
+  if (bellLabel) bellLabel.textContent = `${pct}%`;
+
+  document.querySelectorAll('#modal-budgets .budget-alert-preset-btn').forEach((btn) => {
+    const presetVal = parseInt(btn.getAttribute('data-preset'), 10);
+    if (presetVal === pct) {
+      btn.className = 'budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-amber-500 text-white border-amber-500 shadow-xs';
+    } else {
+      btn.className = 'budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-white text-slate-600 border-slate-200 hover:border-amber-300';
+    }
+  });
+}
+
+window.setBudgetAlertPreset = function(pct) {
+  syncBudgetAlertSliderUI(pct);
+};
+
+window.onBudgetAlertSliderInput = function(val) {
+  syncBudgetAlertSliderUI(val);
+};
 
 function openBudgetsModal() {
   ensureCategoriesSetup();
@@ -16981,25 +17334,18 @@ function openBudgetsModal() {
 
   const modal = document.getElementById('modal-budgets');
   const settings = getBudgetSettings();
-  budgetEditorDraft = JSON.parse(JSON.stringify(getBudgetItems()));
-  newBudgetSelectedCats = new Set();
 
-  const alertSelect = document.getElementById('budget-cfg-alert-pct');
-  const modeSelect = document.getElementById('budget-cfg-count-mode');
-  const summaryCheck = document.getElementById('budget-cfg-show-summary');
-  const newIconInput = document.getElementById('new-budget-icon');
-  const newNameInput = document.getElementById('new-budget-name');
-  const newLimitInput = document.getElementById('new-budget-limit');
+  budgetCategoryDraft = buildBudgetCategoryDraftFromItems(getBudgetItems());
 
-  if (alertSelect) alertSelect.value = String(settings.alertThresholdPct || 80);
-  if (modeSelect) modeSelect.value = settings.countMode || 'all';
-  if (summaryCheck) summaryCheck.checked = settings.showSummaryBar !== false;
-  if (newIconInput) newIconInput.value = '🎯';
-  if (newNameInput) newNameInput.value = '';
-  if (newLimitInput) newLimitInput.value = '';
+  syncBudgetAlertSliderUI(settings.alertThresholdPct || 80);
 
-  renderNewBudgetCategoryChips();
-  renderBudgetsEditorList();
+  const includeCardsEl = document.getElementById('budget-cfg-include-cards');
+  const alertsBellEl = document.getElementById('budget-cfg-alerts-bell');
+  if (includeCardsEl) includeCardsEl.checked = settings.includeActiveCards !== false;
+  if (alertsBellEl) alertsBellEl.checked = settings.enableAlertsAndBell !== false;
+
+  renderBudgetsCategoryRows();
+  updateBudgetsModalKPIs();
 
   if (modal) modal.classList.remove('hidden');
 }
@@ -17009,287 +17355,284 @@ function closeBudgetsModal() {
   if (modal) modal.classList.add('hidden');
 }
 
-function renderNewBudgetCategoryChips() {
-  const container = document.getElementById('new-budget-categories-chips');
+window.openCategoriesFromBudgetsModal = function() {
+  closeBudgetsModal();
+  if (typeof openCategoriesModal === 'function') {
+    openCategoriesModal();
+  }
+};
+
+function renderBudgetsCategoryRows() {
+  const container = document.getElementById('budgets-category-rows');
   if (!container) return;
 
-  const cats = getAllCategories().filter((c) => c.role !== 'receita');
-  container.innerHTML = cats.map((cat) => {
-    const selected = newBudgetSelectedCats.has(cat.name);
+  const includeCards = !!document.getElementById('budget-cfg-include-cards')?.checked;
+  const spendMap = getBudgetModalMonthSpendByCategory(includeCards);
+
+  if (budgetCategoryDraft.length === 0) {
+    container.innerHTML = `
+      <div class="p-6 text-center text-xs text-slate-400">
+        Nenhuma categoria de despesa cadastrada. Clique em <strong>Categorias</strong> para criar.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = budgetCategoryDraft.map((row, idx) => {
+    const spent = spendMap[row.catName.trim().toLowerCase()] || 0;
+    const isChecked = !!row.checked;
+    const hasPositiveLimit = row.limit > 0;
+    const inputDisplay = hasPositiveLimit ? row.limit.toFixed(2).replace('.', ',') : '';
+    const essentialBadge = row.isEssential
+      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200/80 shrink-0"><i class="fa-solid fa-shield-halved text-[9px]"></i> Essencial</span>`
+      : '';
+
+    const inputBorderClass = isChecked
+      ? 'border-emerald-300 bg-emerald-50/25 text-slate-900 focus:border-emerald-500 focus:ring-emerald-500'
+      : 'border-slate-200 bg-slate-50/80 text-slate-500 focus:border-emerald-400 focus:ring-emerald-400';
+
     return `
-      <button type="button" data-cat-name="${escapeHTML(cat.name)}" onclick="toggleNewBudgetCatChip(this.dataset.catName)"
-        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-          selected
-            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-emerald-300 hover:text-emerald-700'
-        }">
-        <span>${escapeHTML(cat.icon || '🏷️')}</span>
-        <span>${escapeHTML(cat.name)}</span>
-      </button>
+      <div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/70 transition" data-budget-cat-idx="${idx}">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <input type="checkbox"
+            id="budget-cat-check-${idx}"
+            ${isChecked ? 'checked' : ''}
+            onchange="onBudgetCategoryCheckboxChange(${idx}, this.checked)"
+            class="w-4 h-4 rounded accent-blue-600 text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer shrink-0">
+          <span class="w-3 h-3 rounded-full shrink-0 shadow-2xs" style="background-color: ${escapeHTML(row.color)}"></span>
+          <label for="budget-cat-check-${idx}" class="min-w-0 flex-1 cursor-pointer select-none">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs sm:text-sm font-bold ${isChecked ? 'text-slate-900' : 'text-slate-600'} truncate" id="budget-cat-title-${idx}">${escapeHTML(row.catName)}</span>
+              ${essentialBadge}
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5" id="budget-cat-spent-${idx}">
+              Gasto no mês: ${formatBRL(spent)}
+            </p>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-xs font-semibold text-slate-400">R$</span>
+          <input type="text"
+            inputmode="decimal"
+            id="budget-cat-input-${idx}"
+            value="${escapeHTML(inputDisplay)}"
+            placeholder="0,00"
+            oninput="onBudgetCategoryLimitInput(${idx}, this.value)"
+            onblur="onBudgetCategoryLimitBlur(${idx})"
+            class="w-28 sm:w-36 px-3 py-2 text-right text-xs sm:text-sm font-bold rounded-xl border outline-none focus:ring-2 transition ${inputBorderClass}">
+        </div>
+      </div>
     `;
   }).join('');
 }
 
-window.toggleNewBudgetCatChip = function(catName) {
-  if (!catName) return;
-  if (newBudgetSelectedCats.has(catName)) {
-    newBudgetSelectedCats.delete(catName);
-  } else {
-    newBudgetSelectedCats.add(catName);
-    // Se o nome ainda estiver vazio, sugere o nome e ícone da primeira categoria clicada
-    const nameInput = document.getElementById('new-budget-name');
-    const iconInput = document.getElementById('new-budget-icon');
-    if (nameInput && !nameInput.value.trim()) {
-      const meta = getCategoryMeta(catName);
-      nameInput.value = catName;
-      if (iconInput && meta.icon) iconInput.value = meta.icon;
+window.onBudgetCategoryCheckboxChange = function(idx, checked) {
+  const row = budgetCategoryDraft[idx];
+  if (!row) return;
+  row.checked = !!checked;
+
+  const inputEl = document.getElementById(`budget-cat-input-${idx}`);
+  const titleEl = document.getElementById(`budget-cat-title-${idx}`);
+
+  if (inputEl) {
+    if (row.checked) {
+      inputEl.className = 'w-28 sm:w-36 px-3 py-2 text-right text-xs sm:text-sm font-bold rounded-xl border outline-none focus:ring-2 transition border-emerald-300 bg-emerald-50/25 text-slate-900 focus:border-emerald-500 focus:ring-emerald-500';
+      if (row.limit <= 0) {
+        inputEl.focus();
+      }
+    } else {
+      inputEl.className = 'w-28 sm:w-36 px-3 py-2 text-right text-xs sm:text-sm font-bold rounded-xl border outline-none focus:ring-2 transition border-slate-200 bg-slate-50/80 text-slate-500 focus:border-emerald-400 focus:ring-emerald-400';
     }
   }
-  renderNewBudgetCategoryChips();
+  if (titleEl) {
+    titleEl.className = `text-xs sm:text-sm font-bold ${row.checked ? 'text-slate-900' : 'text-slate-600'} truncate`;
+  }
+
+  updateBudgetsModalKPIs();
 };
 
-function syncDraftFromEditorInputs() {
-  const rows = document.querySelectorAll('#budgets-editor-list .budget-editor-card');
-  rows.forEach((row) => {
-    const id = row.getAttribute('data-budget-id');
-    const item = budgetEditorDraft.find((b) => b.id === id);
-    if (!item) return;
+window.onBudgetCategoryLimitInput = function(idx, rawValue) {
+  const row = budgetCategoryDraft[idx];
+  if (!row) return;
 
-    const iconVal = (row.querySelector('.budget-edit-icon')?.value || '🎯').trim() || '🎯';
-    const nameVal = (row.querySelector('.budget-edit-name')?.value || '').trim();
-    const limitVal = parseDecimalBR(row.querySelector('.budget-edit-limit')?.value || '0');
-    const alertRaw = row.querySelector('.budget-edit-alert')?.value || '';
-    const activeVal = !!row.querySelector('.budget-edit-active')?.checked;
+  const parsed = parseDecimalBR(rawValue);
+  row.limit = (!isNaN(parsed) && parsed > 0) ? Math.round(parsed * 100) / 100 : 0;
 
-    item.icon = iconVal;
-    if (nameVal) item.name = nameVal;
-    item.limit = isNaN(limitVal) || limitVal < 0 ? 0 : Math.round(limitVal * 100) / 100;
-    item.alertPct = alertRaw ? parseInt(alertRaw, 10) : null;
-    item.active = activeVal;
+  // Ao digitar um valor positivo, marca automaticamente a categoria como ativa
+  if (row.limit > 0 && !row.checked) {
+    row.checked = true;
+    const checkEl = document.getElementById(`budget-cat-check-${idx}`);
+    const inputEl = document.getElementById(`budget-cat-input-${idx}`);
+    const titleEl = document.getElementById(`budget-cat-title-${idx}`);
+    if (checkEl) checkEl.checked = true;
+    if (inputEl) {
+      inputEl.className = 'w-28 sm:w-36 px-3 py-2 text-right text-xs sm:text-sm font-bold rounded-xl border outline-none focus:ring-2 transition border-emerald-300 bg-emerald-50/25 text-slate-900 focus:border-emerald-500 focus:ring-emerald-500';
+    }
+    if (titleEl) titleEl.className = 'text-xs sm:text-sm font-bold text-slate-900 truncate';
+  }
+
+  updateBudgetsModalKPIs();
+};
+
+window.onBudgetCategoryLimitBlur = function(idx) {
+  const row = budgetCategoryDraft[idx];
+  if (!row) return;
+  const inputEl = document.getElementById(`budget-cat-input-${idx}`);
+  if (inputEl) {
+    inputEl.value = row.limit > 0 ? row.limit.toFixed(2).replace('.', ',') : '';
+  }
+};
+
+window.onBudgetIncludeCardsToggle = function() {
+  const includeCards = !!document.getElementById('budget-cfg-include-cards')?.checked;
+  const spendMap = getBudgetModalMonthSpendByCategory(includeCards);
+  budgetCategoryDraft.forEach((row, idx) => {
+    const spent = spendMap[row.catName.trim().toLowerCase()] || 0;
+    const spentEl = document.getElementById(`budget-cat-spent-${idx}`);
+    if (spentEl) {
+      spentEl.textContent = `Gasto no mês: ${formatBRL(spent)}`;
+    }
   });
+};
+
+function updateBudgetsModalKPIs() {
+  const sumEl = document.getElementById('budget-kpi-sum-limits');
+  const countEl = document.getElementById('budget-kpi-active-count');
+  const pctEl = document.getElementById('budget-kpi-income-pct');
+
+  const activeRows = budgetCategoryDraft.filter((r) => r.checked && r.limit > 0);
+  const totalSum = Math.round(activeRows.reduce((acc, r) => acc + r.limit, 0) * 100) / 100;
+  const totalCats = budgetCategoryDraft.length;
+
+  if (sumEl) sumEl.textContent = formatBRL(totalSum);
+  if (countEl) countEl.textContent = `${activeRows.length} de ${totalCats}`;
+
+  if (pctEl) {
+    const cum = getCumulativeFinancialState(currentMonth);
+    const baseIncome = (cum && cum.receitaEfetiva > 0) ? cum.receitaEfetiva : (cum?.receitaPropria || 0);
+    if (baseIncome > 0) {
+      const pct = (totalSum / baseIncome) * 100;
+      pctEl.textContent = `${pct.toFixed(1)}%`;
+      if (pct > 100) {
+        pctEl.className = 'text-base sm:text-lg font-extrabold font-display text-rose-600 mt-1';
+      } else if (pct >= 85) {
+        pctEl.className = 'text-base sm:text-lg font-extrabold font-display text-amber-600 mt-1';
+      } else {
+        pctEl.className = 'text-base sm:text-lg font-extrabold font-display text-slate-900 mt-1';
+      }
+    } else {
+      pctEl.textContent = '0.0%';
+      pctEl.className = 'text-base sm:text-lg font-extrabold font-display text-slate-500 mt-1';
+    }
+  }
 }
 
-window.handleAddBudgetItem = function() {
-  syncDraftFromEditorInputs();
+window.suggestBudgetsFromCurrentMonth = function() {
+  const includeCards = !!document.getElementById('budget-cfg-include-cards')?.checked;
+  const spendMap = getBudgetModalMonthSpendByCategory(includeCards);
 
-  const iconInput = document.getElementById('new-budget-icon');
-  const nameInput = document.getElementById('new-budget-name');
-  const limitInput = document.getElementById('new-budget-limit');
-
-  const icon = (iconInput?.value || '🎯').trim() || '🎯';
-  const name = (nameInput?.value || '').trim();
-  const limit = parseDecimalBR(limitInput?.value || '0');
-  const categories = Array.from(newBudgetSelectedCats);
-
-  if (!name) {
-    showToast('Digite um nome para o novo teto de gasto.', 'warning');
-    if (nameInput) nameInput.focus();
-    return;
-  }
-  if (isNaN(limit) || limit <= 0) {
-    showToast('Informe um limite mensal maior que R$ 0,00.', 'warning');
-    if (limitInput) limitInput.focus();
-    return;
-  }
-  if (categories.length === 0) {
-    showToast('Selecione pelo menos 1 categoria para este teto.', 'warning');
-    return;
-  }
-
-  const firstMeta = getCategoryMeta(categories[0]);
-  budgetEditorDraft.push({
-    id: `budget_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    name,
-    icon,
-    color: firstMeta.color || '#10b981',
-    limit: Math.round(limit * 100) / 100,
-    categories,
-    legacyRole: null,
-    active: true,
-    alertPct: null
+  let suggestedCount = 0;
+  budgetCategoryDraft.forEach((row) => {
+    const spent = spendMap[row.catName.trim().toLowerCase()] || 0;
+    if (spent > 0) {
+      // Sugere teto arredondado com pequena margem de respiro (~10%)
+      const withMargin = spent * 1.1;
+      let rounded = 0;
+      if (withMargin <= 100) {
+        rounded = Math.ceil(withMargin / 10) * 10;
+      } else if (withMargin <= 500) {
+        rounded = Math.ceil(withMargin / 25) * 25;
+      } else {
+        rounded = Math.ceil(withMargin / 50) * 50;
+      }
+      row.checked = true;
+      row.limit = rounded;
+      suggestedCount++;
+    }
   });
 
-  if (iconInput) iconInput.value = '🎯';
-  if (nameInput) nameInput.value = '';
-  if (limitInput) limitInput.value = '';
-  newBudgetSelectedCats = new Set();
-
-  renderNewBudgetCategoryChips();
-  renderBudgetsEditorList();
-  showToast(`Teto "${name}" adicionado! Clique em Salvar Configurações para aplicar.`, 'success');
-};
-
-function renderBudgetsEditorList() {
-  const container = document.getElementById('budgets-editor-list');
-  const countLabel = document.getElementById('budgets-editor-count-label');
-  if (!container) return;
-
-  const cats = getAllCategories().filter((c) => c.role !== 'receita');
-  if (countLabel) {
-    const activeCount = budgetEditorDraft.filter((b) => b.active !== false).length;
-    countLabel.textContent = `${budgetEditorDraft.length} teto(s) • ${activeCount} ativo(s)`;
-  }
-
-  if (budgetEditorDraft.length === 0) {
-    container.innerHTML = `
-      <div class="p-6 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-400">
-        Nenhum teto configurado. Crie um novo teto acima!
-      </div>
-    `;
+  if (suggestedCount === 0) {
+    showToast('Nenhum gasto encontrado neste mês para sugerir limites.', 'warning');
     return;
   }
 
-  container.innerHTML = budgetEditorDraft.map((item, idx) => {
-    const selectedSet = new Set((item.categories || []).map((c) => c.trim().toLowerCase()));
-    const isActive = item.active !== false;
-    const chipsHtml = cats.map((cat) => {
-      const isSelected = selectedSet.has(cat.name.trim().toLowerCase());
-      return `
-        <button type="button" data-budget-id="${escapeHTML(item.id)}" data-cat-name="${escapeHTML(cat.name)}"
-          onclick="toggleBudgetItemCatChip(this.dataset.budgetId, this.dataset.catName)"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition cursor-pointer ${
-            isSelected
-              ? 'bg-emerald-600 text-white border-emerald-600'
-              : 'bg-white text-slate-500 border-slate-200 hover:border-emerald-300 hover:text-emerald-700'
-          }">
-          <span>${escapeHTML(cat.icon || '🏷️')}</span>
-          <span>${escapeHTML(cat.name)}</span>
-        </button>
-      `;
-    }).join('');
-
-    return `
-      <div class="budget-editor-card p-3.5 rounded-2xl border transition space-y-2.5 ${
-        isActive ? 'bg-white border-slate-200 shadow-2xs' : 'bg-slate-50/70 border-slate-200/70 opacity-75'
-      }" data-budget-id="${escapeHTML(item.id)}">
-        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <label class="inline-flex items-center cursor-pointer shrink-0" title="Ativar ou pausar este teto na Visão Geral">
-            <input type="checkbox" ${isActive ? 'checked' : ''} onchange="toggleBudgetItemActive('${escapeHTML(item.id)}', this.checked)" class="budget-edit-active w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
-          </label>
-          <input type="text" value="${escapeHTML(item.icon || '🎯')}" maxlength="4" class="budget-edit-icon w-10 py-1.5 px-1 text-center text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500 shrink-0" title="Emoji">
-          <input type="text" value="${escapeHTML(item.name)}" placeholder="Nome do teto" class="budget-edit-name flex-1 min-w-[140px] py-1.5 px-2.5 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
-          <div class="relative w-28 sm:w-32 shrink-0">
-            <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 font-bold text-[11px]">R$</span>
-            <input type="text" inputmode="decimal" value="${formatInputDecimalBR(item.limit)}" class="budget-edit-limit w-full pl-7 pr-2 py-1.5 text-xs sm:text-sm font-bold text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500" title="Limite mensal (R$)">
-          </div>
-          <div class="flex items-center gap-0.5 shrink-0">
-            <button type="button" onclick="moveBudgetItem('${escapeHTML(item.id)}', -1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center transition" title="Mover para cima">
-              <i class="fa-solid fa-chevron-up text-[10px]"></i>
-            </button>
-            <button type="button" onclick="moveBudgetItem('${escapeHTML(item.id)}', 1)" ${idx === budgetEditorDraft.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center transition" title="Mover para baixo">
-              <i class="fa-solid fa-chevron-down text-[10px]"></i>
-            </button>
-            <button type="button" onclick="deleteBudgetItemFromDraft('${escapeHTML(item.id)}')" class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition" title="Excluir teto">
-              <i class="fa-solid fa-trash text-[11px]"></i>
-            </button>
-          </div>
-        </div>
-
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Categorias vinculadas (${(item.categories || []).length}):
-          </span>
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-semibold text-slate-500">Alerta individual:</span>
-            <select class="budget-edit-alert py-0.5 px-2 text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-emerald-500">
-              <option value="" ${!item.alertPct ? 'selected' : ''}>Padrão geral</option>
-              <option value="50" ${item.alertPct === 50 ? 'selected' : ''}>50%</option>
-              <option value="60" ${item.alertPct === 60 ? 'selected' : ''}>60%</option>
-              <option value="70" ${item.alertPct === 70 ? 'selected' : ''}>70%</option>
-              <option value="80" ${item.alertPct === 80 ? 'selected' : ''}>80%</option>
-              <option value="90" ${item.alertPct === 90 ? 'selected' : ''}>90%</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto p-2 rounded-xl bg-slate-50 border border-slate-100">
-          ${chipsHtml}
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-window.toggleBudgetItemCatChip = function(budgetId, catName) {
-  syncDraftFromEditorInputs();
-  const item = budgetEditorDraft.find((b) => b.id === budgetId);
-  if (!item) return;
-  if (!Array.isArray(item.categories)) item.categories = [];
-
-  const lower = catName.trim().toLowerCase();
-  const existingIdx = item.categories.findIndex((c) => (c || '').trim().toLowerCase() === lower);
-  if (existingIdx >= 0) {
-    item.categories.splice(existingIdx, 1);
-  } else {
-    item.categories.push(catName);
-  }
-  renderBudgetsEditorList();
+  renderBudgetsCategoryRows();
+  updateBudgetsModalKPIs();
+  showToast(`Limites sugeridos para ${suggestedCount} categoria(s) com base nos gastos do mês!`, 'success');
 };
 
-window.toggleBudgetItemActive = function(budgetId, checked) {
-  syncDraftFromEditorInputs();
-  const item = budgetEditorDraft.find((b) => b.id === budgetId);
-  if (!item) return;
-  item.active = !!checked;
-  renderBudgetsEditorList();
-};
-
-window.moveBudgetItem = function(budgetId, direction) {
-  syncDraftFromEditorInputs();
-  const idx = budgetEditorDraft.findIndex((b) => b.id === budgetId);
-  const targetIdx = idx + direction;
-  if (idx < 0 || targetIdx < 0 || targetIdx >= budgetEditorDraft.length) return;
-  const [moved] = budgetEditorDraft.splice(idx, 1);
-  budgetEditorDraft.splice(targetIdx, 0, moved);
-  renderBudgetsEditorList();
-};
-
-window.deleteBudgetItemFromDraft = function(budgetId) {
-  syncDraftFromEditorInputs();
-  budgetEditorDraft = budgetEditorDraft.filter((b) => b.id !== budgetId);
-  renderBudgetsEditorList();
+window.clearAllBudgetDraftLimits = function() {
+  budgetCategoryDraft.forEach((row) => {
+    row.checked = false;
+    row.limit = 0;
+  });
+  renderBudgetsCategoryRows();
+  updateBudgetsModalKPIs();
+  showToast('Todos os limites foram limpos no rascunho. Clique em Salvar Configurações para confirmar.', 'info');
 };
 
 window.resetDefaultBudgets = function() {
-  if (!confirm('Deseja restaurar os 4 tetos padrão (Pets, Supermercado, Delivery e Lazer) e as regras padrão?')) {
+  if (!confirm('Deseja restaurar os tetos padrão (Pets, Mercado, Delivery e Lazer) e as regras padrão?')) {
     return;
   }
-  budgetEditorDraft = buildDefaultBudgetItems(DEFAULT_DATABASE.budgets);
-  const alertSelect = document.getElementById('budget-cfg-alert-pct');
-  const modeSelect = document.getElementById('budget-cfg-count-mode');
-  const summaryCheck = document.getElementById('budget-cfg-show-summary');
-  if (alertSelect) alertSelect.value = String(DEFAULT_BUDGET_SETTINGS.alertThresholdPct);
-  if (modeSelect) modeSelect.value = DEFAULT_BUDGET_SETTINGS.countMode;
-  if (summaryCheck) summaryCheck.checked = DEFAULT_BUDGET_SETTINGS.showSummaryBar;
-  renderBudgetsEditorList();
-  showToast('Tetos padrão carregados! Clique em Salvar Configurações para confirmar.', 'info');
+  const defaultItems = buildDefaultBudgetItems(DEFAULT_DATABASE.budgets);
+  budgetCategoryDraft = buildBudgetCategoryDraftFromItems(defaultItems);
+  syncBudgetAlertSliderUI(DEFAULT_BUDGET_SETTINGS.alertThresholdPct);
+
+  const includeCardsEl = document.getElementById('budget-cfg-include-cards');
+  const alertsBellEl = document.getElementById('budget-cfg-alerts-bell');
+  if (includeCardsEl) includeCardsEl.checked = DEFAULT_BUDGET_SETTINGS.includeActiveCards;
+  if (alertsBellEl) alertsBellEl.checked = DEFAULT_BUDGET_SETTINGS.enableAlertsAndBell;
+
+  renderBudgetsCategoryRows();
+  updateBudgetsModalKPIs();
+  showToast('Configurações padrão carregadas! Clique em Salvar Configurações para confirmar.', 'info');
 };
 
 function handleSaveBudgets(e) {
   if (e && e.preventDefault) e.preventDefault();
-  syncDraftFromEditorInputs();
 
-  for (const item of budgetEditorDraft) {
-    if (!item.name || !item.name.trim()) {
-      showToast('Todos os tetos precisam ter um nome.', 'warning');
-      return;
-    }
-    if (!Array.isArray(item.categories) || item.categories.length === 0) {
-      showToast(`Selecione pelo menos 1 categoria para o teto "${item.name}".`, 'warning');
-      return;
-    }
-  }
-
-  const alertPct = parseInt(document.getElementById('budget-cfg-alert-pct')?.value || '80', 10) || 80;
-  const countMode = document.getElementById('budget-cfg-count-mode')?.value === 'paid' ? 'paid' : 'all';
-  const showSummaryBar = !!document.getElementById('budget-cfg-show-summary')?.checked;
+  const prevSettings = getBudgetSettings();
+  const alertPct = Math.min(95, Math.max(50, parseInt(document.getElementById('budget-cfg-alert-slider')?.value || '80', 10) || 80));
+  const includeActiveCards = !!document.getElementById('budget-cfg-include-cards')?.checked;
+  const enableAlertsAndBell = !!document.getElementById('budget-cfg-alerts-bell')?.checked;
 
   dbState.budgetSettings = {
     alertThresholdPct: alertPct,
-    countMode,
-    showSummaryBar
+    countMode: prevSettings.countMode === 'paid' ? 'paid' : 'all',
+    showSummaryBar: prevSettings.showSummaryBar !== false,
+    includeActiveCards,
+    enableAlertsAndBell
   };
-  dbState.budgetItems = JSON.parse(JSON.stringify(budgetEditorDraft));
+
+  // Salva cada categoria que estiver marcada ou que possua valor preenchido (preservando o valor mesmo se desmarcada)
+  const newItems = [];
+  budgetCategoryDraft.forEach((row) => {
+    const limit = Math.round((parseFloat(row.limit) || 0) * 100) / 100;
+    const isActive = !!row.checked && limit > 0;
+    if (!isActive && limit <= 0) return;
+
+    const slug = (row.catId || row.catName)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_');
+
+    newItems.push({
+      id: row.existingItemId || `budget_cat_${slug}`,
+      name: row.catName,
+      icon: row.icon || '🎯',
+      color: row.color || '#10b981',
+      limit,
+      categories: [row.catName],
+      legacyRole: row.role || null,
+      active: isActive,
+      alertPct: null
+    });
+  });
+
+  dbState.budgetItems = newItems;
   syncLegacyBudgetsFromItems();
 
   saveDatabase(currentUser);

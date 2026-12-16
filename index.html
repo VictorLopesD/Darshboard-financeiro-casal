@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=35">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -190,10 +190,16 @@
               </div>
             </div>
 
-            <!-- Menu Hambúrguer no mobile (Ajustes, Categorias, Terceiros, Simulador, Sair) -->
-            <button type="button" onclick="toggleHamburgerMenu(event)" class="hamburger-toggle-btn w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-700 transition flex items-center justify-center flex-shrink-0 lg:hidden active:scale-95" title="Menu & Ajustes" aria-label="Abrir menu">
-              <i class="fa-solid fa-bars text-sm"></i>
-            </button>
+            <!-- Sino de Alertas + Menu Hambúrguer no mobile -->
+            <div class="flex items-center gap-1.5 flex-shrink-0 lg:hidden">
+              <button type="button" onclick="toggleNotificationBell(event)" class="notification-bell-btn relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-600 transition flex items-center justify-center active:scale-95" title="Alertas de Tetos & Contas" aria-label="Abrir alertas">
+                <i class="fa-regular fa-bell text-sm"></i>
+                <span class="header-bell-badge hidden"></span>
+              </button>
+              <button type="button" onclick="toggleHamburgerMenu(event)" class="hamburger-toggle-btn w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-700 transition flex items-center justify-center active:scale-95" title="Menu & Ajustes" aria-label="Abrir menu">
+                <i class="fa-solid fa-bars text-sm"></i>
+              </button>
+            </div>
           </div>
 
           <!-- Linha 2 no Mobile (Abaixo do nome, fixo com espaço dedicado): Seletor de Mês + Botão Lançar -->
@@ -225,12 +231,43 @@
               <span class="hidden sm:inline">Novo Lançamento</span>
             </button>
 
+            <!-- Sino de Alertas no desktop -->
+            <button type="button" onclick="toggleNotificationBell(event)" class="notification-bell-btn relative hidden lg:flex w-9 h-9 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-600 transition items-center justify-center active:scale-95" title="Alertas de Tetos & Contas" aria-label="Abrir alertas">
+              <i class="fa-regular fa-bell text-sm"></i>
+              <span class="header-bell-badge hidden"></span>
+            </button>
+
             <!-- Menu Hambúrguer no desktop (Ajustes, Categorias, Terceiros, Simulador, Sair) -->
             <button type="button" onclick="toggleHamburgerMenu(event)" class="hamburger-toggle-btn hidden lg:flex w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-emerald-700 transition items-center justify-center active:scale-95" title="Menu & Ajustes" aria-label="Abrir menu">
               <i class="fa-solid fa-bars text-sm"></i>
             </button>
           </div>
 
+        </div>
+      </div>
+
+      <!-- Dropdown do Sino de Notificações (Tetos de Gasto & Contas) -->
+      <div id="header-notifications-menu" class="hidden fixed right-3 sm:right-6 top-14 lg:top-16 z-50 w-80 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden animate-fade-in">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <i class="fa-solid fa-bell text-amber-500"></i>
+              <span>Central de Alertas</span>
+            </p>
+            <p id="header-notifications-subtitle" class="text-[11px] text-slate-500 truncate">Alertas de tetos e vencimentos</p>
+          </div>
+          <button type="button" onclick="closeNotificationBell()" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 flex items-center justify-center transition">
+            <i class="fa-solid fa-xmark text-xs"></i>
+          </button>
+        </div>
+        <div id="header-notifications-list" class="p-2.5 space-y-2 max-h-80 overflow-y-auto">
+          <!-- Populated dynamically via renderNotificationBell() -->
+        </div>
+        <div class="px-3 py-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
+          <button type="button" onclick="closeNotificationBell(); openBudgetsModal();" class="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-sliders text-[11px]"></i>
+            <span>Configurar Tetos &amp; Alertas</span>
+          </button>
         </div>
       </div>
 
@@ -2984,122 +3021,140 @@
 
   <!-- MODAL: CONFIGURAÇÕES DOS TETOS MENSAIS DE GASTOS -->
   <div id="modal-budgets" class="fixed inset-0 z-50 hidden bg-slate-900/65 glass-modal flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-    <div class="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-100 my-auto max-h-[92vh] flex flex-col overflow-hidden animate-fade-in relative">
+    <div class="w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-100 my-auto max-h-[92vh] flex flex-col overflow-hidden animate-fade-in relative">
       
       <!-- Header -->
-      <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/60">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-base shadow-sm shrink-0">
-            <i class="fa-solid fa-sliders"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-display">Configurar Tetos de Gasto</h3>
-            <p class="text-xs text-slate-500">Crie, edite, reordene ou pause tetos e escolha categorias e regras de alerta.</p>
-          </div>
+      <div class="px-5 sm:px-6 py-4 sm:py-5 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0 bg-white">
+        <div class="min-w-0">
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900 font-display flex items-center gap-2.5">
+            <i class="fa-solid fa-sliders text-emerald-600 text-base"></i>
+            <span>Configurações dos Tetos de Gasto</span>
+          </h3>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Personalize limites por categoria, percentual de alerta e inclusão de cartões.</p>
         </div>
         <button type="button" onclick="closeBudgetsModal()" class="w-8 h-8 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition shrink-0">
-          <i class="fa-solid fa-xmark text-sm"></i>
+          <i class="fa-solid fa-xmark text-base"></i>
         </button>
       </div>
 
       <!-- Conteúdo Scrollável -->
-      <div class="flex-1 overflow-y-auto p-5 space-y-5">
+      <div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 
-        <!-- 1. Regras Gerais dos Tetos -->
-        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
-          <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
-            <i class="fa-solid fa-gear text-emerald-600"></i>
-            <span>Regras Gerais</span>
+        <!-- 1. Card: Regras de Alerta & Cálculo -->
+        <div class="p-4 sm:p-5 rounded-2xl bg-slate-50/70 border border-slate-200/90 space-y-4">
+          <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+            <i class="fa-solid fa-sliders text-emerald-600 text-xs"></i>
+            <span>Regras de Alerta &amp; Cálculo</span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Alerta de Atenção (Amarelo) a partir de:</label>
-              <select id="budget-cfg-alert-pct" class="w-full py-2 px-3 text-xs sm:text-sm font-bold text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
-                <option value="50">50% do teto</option>
-                <option value="60">60% do teto</option>
-                <option value="70">70% do teto</option>
-                <option value="75">75% do teto</option>
-                <option value="80" selected>80% do teto (Padrão)</option>
-                <option value="85">85% do teto</option>
-                <option value="90">90% do teto</option>
-                <option value="95">95% do teto</option>
-              </select>
+          <!-- Percentual de Alerta + Presets + Slider -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs sm:text-sm font-medium text-slate-700">Disparar alerta amarelo ao atingir:</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" data-preset="60" onclick="setBudgetAlertPreset(60)" class="budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-white text-slate-600 border-slate-200 hover:border-amber-300">60%</button>
+                <button type="button" data-preset="70" onclick="setBudgetAlertPreset(70)" class="budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-white text-slate-600 border-slate-200 hover:border-amber-300">70%</button>
+                <button type="button" data-preset="80" onclick="setBudgetAlertPreset(80)" class="budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-amber-500 text-white border-amber-500 shadow-xs">80%</button>
+                <button type="button" data-preset="90" onclick="setBudgetAlertPreset(90)" class="budget-alert-preset-btn px-2.5 py-1 rounded-xl text-xs font-bold border transition bg-white text-slate-600 border-slate-200 hover:border-amber-300">90%</button>
+                <span id="budget-cfg-alert-badge" class="ml-1 px-2.5 py-1 rounded-xl bg-amber-100/90 text-amber-800 font-extrabold text-xs">80%</span>
+              </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Despesas consideradas nos tetos:</label>
-              <select id="budget-cfg-count-mode" class="w-full py-2 px-3 text-xs sm:text-sm font-bold text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
-                <option value="all">Todas do mês (Pagas + Pendentes)</option>
-                <option value="paid">Somente Despesas Já Pagas</option>
-              </select>
-            </div>
-          </div>
-
-          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-1">
-            <input type="checkbox" id="budget-cfg-show-summary" checked class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
-            <span>Exibir barra de <strong>Total nos Tetos Ativos</strong> no topo do card</span>
-          </label>
-        </div>
-
-        <!-- 2. Adicionar Novo Teto de Gasto -->
-        <div class="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-              <i class="fa-solid fa-plus-circle text-emerald-600"></i>
-              <span>Criar Novo Teto Mensal</span>
-            </span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <input type="text" id="new-budget-icon" value="🎯" maxlength="4" title="Emoji" class="sm:col-span-2 py-2 px-2 text-center text-sm bg-white border border-emerald-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
-            <input type="text" id="new-budget-name" placeholder="Nome (ex: Transporte & Uber, Saúde...)" class="sm:col-span-6 py-2 px-3 text-xs sm:text-sm font-semibold bg-white border border-emerald-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
-            <div class="relative sm:col-span-4">
-              <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 font-bold text-xs">R$</span>
-              <input type="text" inputmode="decimal" id="new-budget-limit" placeholder="300,00" class="w-full pl-8 pr-2.5 py-2 text-xs sm:text-sm font-bold text-slate-900 bg-white border border-emerald-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500">
+            <div class="space-y-1.5 pt-0.5">
+              <input type="range" id="budget-cfg-alert-slider" min="50" max="95" step="5" value="80" oninput="onBudgetAlertSliderInput(this.value)" class="budget-alert-slider">
+              <div class="flex items-center justify-between text-[11px] font-medium text-slate-400">
+                <span>50% (Conservador)</span>
+                <span>80% (Padrão)</span>
+                <span>95% (Flexível)</span>
+              </div>
             </div>
           </div>
 
-          <div class="space-y-1.5">
-            <label class="block text-[11px] font-semibold text-emerald-900">Selecione as categorias que entram neste teto:</label>
-            <div id="new-budget-categories-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-white border border-emerald-200/80">
-              <!-- Populated via JS -->
-            </div>
-          </div>
+          <!-- 2 Cards de Regras (Incluir Cartões + Alertas Visuais e no Sino) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <label for="budget-cfg-include-cards" class="flex items-start gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/90 hover:border-indigo-300 cursor-pointer transition select-none">
+              <input type="checkbox" id="budget-cfg-include-cards" checked onchange="onBudgetIncludeCardsToggle()" class="mt-0.5 w-4 h-4 rounded accent-blue-600 text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer shrink-0">
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <i class="fa-regular fa-credit-card text-indigo-500"></i>
+                  <span>Incluir cartões ativos</span>
+                </p>
+                <p class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                  Desmarque para contar apenas gastos no Pix, débito, boleto e dinheiro.
+                </p>
+              </div>
+            </label>
 
-          <div class="flex justify-end">
-            <button type="button" onclick="handleAddBudgetItem()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm active:scale-95 transition flex items-center gap-1.5">
-              <i class="fa-solid fa-plus text-[11px]"></i>
-              <span>Adicionar Teto</span>
-            </button>
+            <label for="budget-cfg-alerts-bell" class="flex items-start gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/90 hover:border-amber-300 cursor-pointer transition select-none">
+              <input type="checkbox" id="budget-cfg-alerts-bell" checked class="mt-0.5 w-4 h-4 rounded accent-blue-600 text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer shrink-0">
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <i class="fa-regular fa-bell text-amber-500"></i>
+                  <span>Alertas visuais e no sino</span>
+                </p>
+                <p class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                  Exibe aviso amarelo (<span id="budget-cfg-bell-pct-label" class="font-semibold text-slate-600">80%</span>), vermelho (100%) e notificação no sino.
+                </p>
+              </div>
+            </label>
           </div>
         </div>
 
-        <!-- 3. Lista de Tetos Configurados -->
-        <div class="space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-600">Tetos Configurados</span>
-            <span id="budgets-editor-count-label" class="text-[11px] font-semibold text-slate-500">0 tetos</span>
+        <!-- 2. 3 KPIs Dinâmicos dos Tetos -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
+            <span class="text-xs font-medium text-slate-500 block">Soma dos Tetos Ativos</span>
+            <p id="budget-kpi-sum-limits" class="text-base sm:text-lg font-extrabold font-display text-slate-900 mt-1">R$ 0,00</p>
           </div>
-          <div id="budgets-editor-list" class="space-y-3">
-            <!-- Populated dynamically via JS -->
+          <div class="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
+            <span class="text-xs font-medium text-slate-500 block">Categorias com Limite</span>
+            <p id="budget-kpi-active-count" class="text-base sm:text-lg font-extrabold font-display text-emerald-700 mt-1">0 de 0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
+            <span class="text-xs font-medium text-slate-500 block">% da Receita do Mês</span>
+            <p id="budget-kpi-income-pct" class="text-base sm:text-lg font-extrabold font-display text-slate-900 mt-1">0.0%</p>
+          </div>
+        </div>
+
+        <!-- 3. Limites Mensais por Categoria -->
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">Limites Mensais por Categoria</h4>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" onclick="suggestBudgetsFromCurrentMonth()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition active:scale-95 flex items-center gap-1.5">
+                <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+                <span>Sugerir pelo mês atual</span>
+              </button>
+              <button type="button" onclick="clearAllBudgetDraftLimits()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition active:scale-95 flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate-left text-[11px]"></i>
+                <span>Limpar todos</span>
+              </button>
+              <button type="button" onclick="openCategoriesFromBudgetsModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition active:scale-95 flex items-center gap-1.5">
+                <i class="fa-solid fa-tag text-[11px]"></i>
+                <span>Categorias</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="budgets-category-rows" class="rounded-2xl border border-slate-200/90 bg-white divide-y divide-slate-100 max-h-[340px] overflow-y-auto">
+            <!-- Populated dynamically via renderBudgetsCategoryRows() -->
           </div>
         </div>
 
       </div>
 
       <!-- Footer Fixo -->
-      <div class="p-4 sm:px-5 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+      <div class="px-5 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
         <button type="button" onclick="resetDefaultBudgets()" class="text-xs font-semibold text-slate-500 hover:text-rose-600 transition flex items-center gap-1.5 self-start sm:self-auto">
           <i class="fa-solid fa-rotate-left text-[11px]"></i>
-          <span>Restaurar tetos padrão</span>
+          <span>Restaurar padrão</span>
         </button>
         <div class="flex items-center gap-2 justify-end">
           <button type="button" onclick="closeBudgetsModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-200/70 transition">
             Cancelar
           </button>
           <button type="button" onclick="handleSaveBudgets()" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 active:scale-95 transition flex items-center gap-2">
-            <i class="fa-solid fa-check-double"></i>
+            <i class="fa-solid fa-check"></i>
             <span>Salvar Configurações</span>
           </button>
         </div>
@@ -4265,6 +4320,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=34"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>
