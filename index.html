@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=35">
+  <link rel="stylesheet" href="styles.css?v=36">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -679,6 +679,11 @@
             </div>
             <i class="hidden sm:inline-block fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0"></i>
           </button>
+        </div>
+
+        <!-- ALERTAS DE VENCIMENTO (2 DIAS ANTES, NO DIA E EM ATRASO) -->
+        <div id="dashboard-due-alerts-banner" class="hidden transition-all duration-300">
+          <!-- Populated dynamically by renderDueDateAlertsBanner() -->
         </div>
 
         <!-- LEMBRETE AUTOMÁTICO DE FIM DE ANO (EXTRAÇÃO DE DADOS ANUAIS) -->
@@ -4320,6 +4325,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=35"></script>
+  <script src="app.js?v=36"></script>
 </body>
 </html>

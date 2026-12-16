@@ -9144,6 +9144,7 @@ function unlockApp() {
   }
 
   refreshAllUI();
+  notifyUpcomingDueDatesOnce();
 }
 
 function lockApp() {
@@ -9271,44 +9272,47 @@ function renderNotificationBell() {
     });
   }
 
-  // 2. Alertas de Contas em Atraso ou Vencendo Hoje no mês atual
-  let overdueCount = 0;
-  let overdueSum = 0;
-  let dueTodayCount = 0;
-  let dueTodaySum = 0;
+  // 2. Alertas de Vencimento: No Dia (Hoje), 2 Dias Antes (Amanhã / Em 2 dias) e Em Atraso
+  const dueSummary = getUpcomingDueAlerts();
 
-  monthTxs.forEach((tx) => {
-    if (tx.tipo !== 'despesa') return;
-    const info = getTransactionStatusInfo(tx);
-    const val = parseFloat(tx.valor) || 0;
-    if (info.statusKey === 'atrasado') {
-      overdueCount++;
-      overdueSum += val;
-    } else if (info.statusKey === 'hoje') {
-      dueTodayCount++;
-      dueTodaySum += val;
-    }
-  });
-
-  if (overdueCount > 0) {
+  dueSummary.overdue.forEach((item) => {
+    const daysLate = Math.abs(item.daysUntil);
     alerts.push({
       severity: 'danger',
-      title: `${overdueCount} conta(s) em atraso`,
-      detail: `Total pendente vencido: ${formatBRL(overdueSum)}`,
-      action: `closeNotificationBell(); filterTransactionsByStatus('atrasado')`
+      priority: 0,
+      title: `Vencida: ${item.descricao}`,
+      detail: `${formatBRL(item.pendingAmount)} • Venceu há ${daysLate} dia${daysLate > 1 ? 's' : ''} (${formatDateBr(item.dueDateStr)})`,
+      action: `closeNotificationBell(); openDueAlertInPayments('${escapeHTML(item.monthId)}')`
     });
-  }
-  if (dueTodayCount > 0) {
+  });
+
+  dueSummary.dueToday.forEach((item) => {
+    alerts.push({
+      severity: 'danger',
+      priority: 1,
+      title: `Vence HOJE: ${item.descricao}`,
+      detail: `${formatBRL(item.pendingAmount)} • Vencimento hoje (${formatDateBr(item.dueDateStr)})`,
+      action: `closeNotificationBell(); openDueAlertInPayments('${escapeHTML(item.monthId)}')`
+    });
+  });
+
+  dueSummary.dueSoon.forEach((item) => {
+    const whenText = item.daysUntil === 1 ? 'Vence AMANHÃ' : `Vence em ${item.daysUntil} dias`;
     alerts.push({
       severity: 'warning',
-      title: `${dueTodayCount} conta(s) vencem hoje`,
-      detail: `Valor previsto para hoje: ${formatBRL(dueTodaySum)}`,
-      action: `closeNotificationBell(); filterTransactionsByStatus('pendente')`
+      priority: 2,
+      title: `${whenText}: ${item.descricao}`,
+      detail: `${formatBRL(item.pendingAmount)} • Vencimento dia ${formatDateBr(item.dueDateStr)}`,
+      action: `closeNotificationBell(); openDueAlertInPayments('${escapeHTML(item.monthId)}')`
     });
-  }
+  });
 
-  // Ordena alertas críticos (vermelhos) primeiro
-  alerts.sort((a, b) => (a.severity === 'danger' ? 0 : 1) - (b.severity === 'danger' ? 0 : 1));
+  // Ordena alertas críticos (vencidas / vence hoje / teto excedido) primeiro
+  alerts.sort((a, b) => {
+    const pa = a.priority !== undefined ? a.priority : (a.severity === 'danger' ? 1 : 3);
+    const pb = b.priority !== undefined ? b.priority : (b.severity === 'danger' ? 1 : 3);
+    return pa - pb;
+  });
 
   const hasDanger = alerts.some((a) => a.severity === 'danger');
   const count = alerts.length;
@@ -9532,15 +9536,307 @@ function updatePaymentMethodDropdowns() {
 
 
 // ============================================================
-// 5.5 GESTÃO DE STATUS DE CONTAS (Pendente, Paga, Em Atraso)
+// 5.5 GESTÃO DE STATUS DE CONTAS & ALERTAS DE VENCIMENTO
+//     (Em Atraso, No Dia / Hoje, 2 Dias Antes)
 // ============================================================
+
+const DUE_ALERT_LEAD_DAYS = 2; // Dispara alerta a partir de 2 dias antes do vencimento e no dia
+let dueAlertNotifiedSessionKey = null;
+
+/**
+ * Retorna a data local de hoje no formato YYYY-MM-DD (evita virada antecipada por UTC-3)
+ */
+function getLocalTodayDateStr() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Calcula quantos dias corridos faltam entre hoje (local) e uma data YYYY-MM-DD:
+ * < 0: vencida | 0: vence hoje | 1: vence amanhã | 2: vence em 2 dias
+ */
+function getDaysUntilDueDate(dueDateStr) {
+  if (!dueDateStr || typeof dueDateStr !== 'string') return 999;
+  const parts = dueDateStr.slice(0, 10).split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some((n) => isNaN(n))) return 999;
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dueUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  return Math.round((dueUtc - todayUtc) / 86400000);
+}
+
+/**
+ * Coleta todas as contas e faturas de cartão pendentes com alerta de vencimento:
+ * - Em atraso (daysUntil < 0) no mês real atual ou mês selecionado
+ * - Vencendo HOJE (daysUntil === 0)
+ * - Vencendo em 1 ou 2 dias (1 <= daysUntil <= DUE_ALERT_LEAD_DAYS)
+ * Verifica também a virada de mês (ex: hoje dia 30/31 e conta vence dia 1/2 do mês seguinte).
+ */
+function getUpcomingDueAlerts() {
+  const result = { overdue: [], dueToday: [], dueSoon: [], totalCount: 0, totalAmount: 0 };
+  if (!dbState) return result;
+
+  const now = new Date();
+  const realMonthId = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const nextMonthDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const nextMonthId = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+  const monthsToCheck = new Set([realMonthId]);
+  if (now.getDate() >= 27) {
+    monthsToCheck.add(nextMonthId);
+  }
+  if (currentMonth) {
+    monthsToCheck.add(currentMonth);
+  }
+
+  const seen = new Set();
+
+  monthsToCheck.forEach((mId) => {
+    const { items } = getMonthPaymentItems(mId);
+    items.forEach((item) => {
+      if (item.isPaid || (item.pendingAmount || 0) <= 0) return;
+      if (!item.dueDateStr) return;
+
+      const key = `${mId}:${item.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      const daysUntil = getDaysUntilDueDate(item.dueDateStr);
+      const entry = {
+        ...item,
+        monthId: mId,
+        daysUntil
+      };
+
+      if (daysUntil < 0) {
+        // Mostra atrasadas do mês real atual ou do mês que o usuário está visualizando
+        if (mId === realMonthId || mId === currentMonth) {
+          result.overdue.push(entry);
+        }
+      } else if (daysUntil === 0) {
+        result.dueToday.push(entry);
+      } else if (daysUntil >= 1 && daysUntil <= DUE_ALERT_LEAD_DAYS) {
+        result.dueSoon.push(entry);
+      }
+    });
+  });
+
+  const byDateAndVal = (a, b) => (a.daysUntil - b.daysUntil) || (b.pendingAmount - a.pendingAmount);
+  result.overdue.sort(byDateAndVal);
+  result.dueToday.sort(byDateAndVal);
+  result.dueSoon.sort(byDateAndVal);
+
+  const all = [...result.overdue, ...result.dueToday, ...result.dueSoon];
+  result.totalCount = all.length;
+  result.totalAmount = Math.round(all.reduce((acc, it) => acc + (parseFloat(it.pendingAmount) || 0), 0) * 100) / 100;
+  return result;
+}
+
+window.openDueAlertInPayments = function(monthId) {
+  if (monthId && monthId !== currentMonth) {
+    const hasMonth = MONTHS_LIST.some((m) => m.id === monthId);
+    if (hasMonth) {
+      currentMonth = monthId;
+      const sel = document.getElementById('month-selector');
+      if (sel) sel.value = monthId;
+      refreshAllUI();
+    }
+  }
+  currentPaymentsFilter = 'pending';
+  switchTab('payments');
+  renderPaymentsTab();
+  const tabEl = document.getElementById('tab-payments');
+  if (tabEl) tabEl.scrollIntoView({ behavior: 'smooth' });
+};
+
+window.openConfirmBillPaymentModalFromAlert = function(monthId, billId) {
+  if (monthId && monthId !== currentMonth && MONTHS_LIST.some((m) => m.id === monthId)) {
+    currentMonth = monthId;
+    const sel = document.getElementById('month-selector');
+    if (sel) sel.value = monthId;
+    refreshAllUI();
+  }
+  if (typeof openConfirmBillPaymentModal === 'function') {
+    openConfirmBillPaymentModal(billId);
+  }
+};
+
+window.requestBrowserDueNotifications = function() {
+  if (typeof Notification === 'undefined') {
+    showToast('Este navegador não suporta notificações do sistema.', 'warning');
+    return;
+  }
+  Notification.requestPermission().then((perm) => {
+    if (perm === 'granted') {
+      showToast('Notificações de vencimento ativadas neste dispositivo! 🔔', 'success');
+      dueAlertNotifiedSessionKey = null;
+      notifyUpcomingDueDatesOnce();
+      renderDueDateAlertsBanner();
+    } else {
+      showToast('Permissão de notificação não concedida. Os alertas continuam visíveis no painel e no sino.', 'info');
+    }
+  });
+};
+
+function notifyUpcomingDueDatesOnce() {
+  if (!dbState) return;
+  const todayStr = getLocalTodayDateStr();
+  if (dueAlertNotifiedSessionKey === todayStr) return;
+
+  const summary = getUpcomingDueAlerts();
+  const urgentCount = summary.dueToday.length + summary.dueSoon.length + summary.overdue.length;
+  if (urgentCount === 0) return;
+
+  dueAlertNotifiedSessionKey = todayStr;
+
+  const parts = [];
+  if (summary.dueToday.length > 0) parts.push(`${summary.dueToday.length} vence(m) HOJE`);
+  if (summary.dueSoon.length > 0) parts.push(`${summary.dueSoon.length} em até 2 dias`);
+  if (summary.overdue.length > 0) parts.push(`${summary.overdue.length} em atraso`);
+  const summaryText = `🔔 Vencimentos: ${parts.join(' • ')} (${formatBRL(summary.totalAmount)}).`;
+
+  setTimeout(() => {
+    showToast(summaryText, summary.dueToday.length > 0 || summary.overdue.length > 0 ? 'warning' : 'info');
+  }, 550);
+
+  // Notificação nativa do navegador/PWA se o usuário já autorizou (1 vez por dia)
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    const storageKey = `financas_due_push_${todayStr}`;
+    if (!localStorage.getItem(storageKey)) {
+      try {
+        new Notification('Finanças Casal — Alerta de Vencimento', {
+          body: summaryText.replace('🔔 ', ''),
+          icon: './icons/icon-192.png'
+        });
+        localStorage.setItem(storageKey, '1');
+      } catch (_) {}
+    }
+  }
+}
+
+function renderDueDateAlertsBanner() {
+  const container = document.getElementById('dashboard-due-alerts-banner');
+  if (!container) return;
+
+  const summary = getUpcomingDueAlerts();
+  if (summary.totalCount === 0) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  const hasCritical = summary.overdue.length > 0 || summary.dueToday.length > 0;
+  const allItems = [...summary.overdue, ...summary.dueToday, ...summary.dueSoon];
+  const visibleItems = allItems.slice(0, 6);
+  const hiddenCount = Math.max(0, allItems.length - visibleItems.length);
+
+  const pillsHtml = [
+    summary.overdue.length > 0
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white">${summary.overdue.length} em atraso</span>`
+      : '',
+    summary.dueToday.length > 0
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-600 text-white animate-pulse">${summary.dueToday.length} vence(m) hoje</span>`
+      : '',
+    summary.dueSoon.length > 0
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">${summary.dueSoon.length} em até 2 dias</span>`
+      : ''
+  ].filter(Boolean).join('');
+
+  const canRequestBrowserNotif = typeof Notification !== 'undefined' && Notification.permission === 'default';
+
+  const rowsHtml = visibleItems.map((item) => {
+    let badgeHtml = '';
+    let rowBorder = 'border-amber-200/80 bg-white/90';
+    if (item.daysUntil < 0) {
+      const d = Math.abs(item.daysUntil);
+      badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700">Venceu há ${d}d</span>`;
+      rowBorder = 'border-rose-200/90 bg-white';
+    } else if (item.daysUntil === 0) {
+      badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 animate-pulse">🔔 Vence HOJE</span>`;
+      rowBorder = 'border-orange-300/90 bg-white';
+    } else if (item.daysUntil === 1) {
+      badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">⏰ Vence amanhã</span>`;
+    } else {
+      badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">⏰ Em ${item.daysUntil} dias</span>`;
+    }
+
+    return `
+      <div class="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border ${rowBorder}">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          ${badgeHtml}
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-900 truncate">${escapeHTML(item.descricao)}</p>
+            <p class="text-[10px] text-slate-500">Vencimento: ${formatDateBr(item.dueDateStr)} • ${escapeHTML(item.responsavel || 'Casa')}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-xs font-extrabold text-slate-900">${formatBRL(item.pendingAmount)}</span>
+          <button type="button" onclick="openConfirmBillPaymentModalFromAlert('${escapeHTML(item.monthId)}', '${escapeHTML(item.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition active:scale-95">
+            Pagar
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  container.classList.remove('hidden');
+  container.innerHTML = `
+    <div class="rounded-2xl p-4 sm:p-5 border shadow-sm space-y-3 ${
+      hasCritical
+        ? 'bg-gradient-to-r from-rose-50 via-orange-50/70 to-amber-50/60 border-orange-300/90'
+        : 'bg-gradient-to-r from-amber-50 via-yellow-50/60 to-white border-amber-300/90'
+    }">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl ${hasCritical ? 'bg-orange-500' : 'bg-amber-500'} text-white flex items-center justify-center text-base shrink-0 shadow-sm">
+            <i class="fa-solid fa-bell"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-sm sm:text-base font-extrabold text-slate-900 font-display">Alertas de Vencimento</h3>
+              ${pillsHtml}
+            </div>
+            <p class="text-xs text-slate-600 mt-0.5">
+              Avisos automáticos <strong>2 dias antes</strong> e <strong>no dia do vencimento</strong> • Total pendente: <strong class="text-slate-900">${formatBRL(summary.totalAmount)}</strong>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap shrink-0">
+          ${canRequestBrowserNotif ? `
+            <button type="button" onclick="requestBrowserDueNotifications()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 font-bold text-xs transition active:scale-95 flex items-center gap-1.5">
+              <i class="fa-regular fa-bell"></i>
+              <span>Ativar aviso no celular/PC</span>
+            </button>
+          ` : ''}
+          <button type="button" onclick="openDueAlertInPayments('${escapeHTML(allItems[0].monthId)}')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition active:scale-95 flex items-center gap-1.5">
+            <i class="fa-solid fa-calendar-check text-[11px]"></i>
+            <span>Ver Contas</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        ${rowsHtml}
+      </div>
+      ${hiddenCount > 0 ? `
+        <p class="text-[11px] font-semibold text-amber-900/80 text-right">
+          + ${hiddenCount} outra(s) conta(s) com alerta em Contas &amp; Pagamentos
+        </p>
+      ` : ''}
+    </div>
+  `;
+}
 
 /**
  * Retorna status e estilo para exibição de uma conta/transação:
  * - 'pago': confirmada como paga ou recebida
  * - 'atrasado': pendente e a data é anterior ao dia de hoje
- * - 'hoje': pendente e vence no dia de hoje
- * - 'pendente': pendente com vencimento futuro ou em meses à frente
+ * - 'hoje': pendente e vence no dia de hoje (alerta urgente)
+ * - 'proximo': pendente e vence em 1 ou 2 dias (alerta 2 dias antes)
+ * - 'pendente': pendente com vencimento mais distante
  */
 function getTransactionStatusInfo(tx) {
   const isReceita = tx.tipo === 'receita' || (tx.tipo === 'terceiros' && (tx.terceiroModo === 'somar_receita' || tx.terceiroModo === 'abater_cartao'));
@@ -9556,13 +9852,14 @@ function getTransactionStatusInfo(tx) {
     };
   }
 
-  // Verifica atraso baseado na data de vencimento efetiva
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Verifica vencimento baseado na data local de hoje (em atraso, hoje, 1-2 dias antes)
   const txDate = getTransactionDueDate(tx);
+  const daysUntil = getDaysUntilDueDate(txDate);
 
-  if (txDate < todayStr) {
+  if (daysUntil < 0) {
     return {
       statusKey: 'atrasado',
+      daysUntil,
       label: 'Em atraso',
       badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/80 hover:bg-rose-100 animate-pulse',
       icon: 'fa-solid fa-triangle-exclamation text-rose-600',
@@ -9570,11 +9867,23 @@ function getTransactionStatusInfo(tx) {
     };
   }
 
-  if (txDate === todayStr) {
+  if (daysUntil === 0) {
     return {
       statusKey: 'hoje',
+      daysUntil: 0,
       label: 'Vence hoje',
-      badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 hover:bg-amber-100',
+      badgeClass: 'bg-orange-50 text-orange-700 border-orange-300/90 hover:bg-orange-100 animate-pulse',
+      icon: 'fa-solid fa-bell text-orange-600',
+      nextAction: isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'
+    };
+  }
+
+  if (daysUntil >= 1 && daysUntil <= DUE_ALERT_LEAD_DAYS) {
+    return {
+      statusKey: 'proximo',
+      daysUntil,
+      label: daysUntil === 1 ? 'Vence amanhã' : `Vence em ${daysUntil} dias`,
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-300/80 hover:bg-amber-100',
       icon: 'fa-solid fa-bell text-amber-600',
       nextAction: isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'
     };
@@ -9582,6 +9891,7 @@ function getTransactionStatusInfo(tx) {
 
   return {
     statusKey: 'pendente',
+    daysUntil,
     label: isReceita ? 'A receber' : 'Pendente',
     badgeClass: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200',
     icon: 'fa-solid fa-clock text-slate-400',
@@ -9669,7 +9979,8 @@ function renderDashboardTab() {
   const receitaLiquidaReal = receitaEfetiva;
   const saldoLivre = saldoMesFinal;
 
-  // 0. Lembrete Automático de Fim de Ano (Extração Anual)
+  // 0. Alertas de Vencimento (2 dias antes, no dia e em atraso) + Lembrete de Fim de Ano
+  renderDueDateAlertsBanner();
   renderYearEndReminderBanner();
 
   // 0.1 Banner Prioritário #1: Reserva de Emergência & Múltiplas Reservas (Pague-se Primeiro)
@@ -10294,7 +10605,7 @@ function filterTransactionsByStatusFilterHelper(txs, statusFilter) {
   if (!statusFilter || statusFilter === 'all') return txs;
   return txs.filter((tx) => {
     const info = getTransactionStatusInfo(tx);
-    if (statusFilter === 'pendente') return info.statusKey === 'pendente' || info.statusKey === 'hoje';
+    if (statusFilter === 'pendente') return info.statusKey === 'pendente' || info.statusKey === 'hoje' || info.statusKey === 'proximo';
     if (statusFilter === 'atrasado') return info.statusKey === 'atrasado';
     if (statusFilter === 'pago') return info.statusKey === 'pago';
     return true;
@@ -11824,7 +12135,7 @@ function renderTransactionsTab() {
     filtered = filtered.filter((tx) => {
       const info = getTransactionStatusInfo(tx);
       if (statusVal === 'pendente') {
-        return info.statusKey === 'pendente' || info.statusKey === 'hoje';
+        return info.statusKey === 'pendente' || info.statusKey === 'hoje' || info.statusKey === 'proximo';
       }
       if (statusVal === 'atrasado') {
         return info.statusKey === 'atrasado';
@@ -12591,21 +12902,28 @@ function renderPaymentsTab() {
 
   if (emptyState) emptyState.classList.add('hidden');
 
-  const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
-
   let html = emergencySuggestionHtml;
   filteredBills.forEach((b) => {
-    // Status visual de vencimento (mesma regra do Extrato)
+    // Status visual de vencimento (em atraso, no dia, 2 dias antes)
+    const daysUntil = b.dueDateStr ? getDaysUntilDueDate(b.dueDateStr) : 999;
     let dueBadge = '';
+    let dueCardHighlight = '';
     if (b.isPaid) {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800"><i class="fa-solid fa-check"></i> Pago</span>`;
     } else if (b.isPartial) {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800"><i class="fa-solid fa-circle-half-stroke"></i> Parcial (${formatBRL(b.paidAmount)} pago)</span>`;
-    } else if (b.dueDateStr && b.dueDateStr < todayStr) {
+    } else if (daysUntil < 0) {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800"><i class="fa-solid fa-triangle-exclamation"></i> Venceu dia ${b.diaVencimento}</span>`;
-    } else if (b.dueDateStr && b.dueDateStr === todayStr) {
-      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 animate-pulse"><i class="fa-solid fa-bell"></i> Vence Hoje (dia ${b.diaVencimento})</span>`;
+      dueCardHighlight = 'border-rose-300 bg-rose-50/30';
+    } else if (daysUntil === 0) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-900 border border-orange-300 animate-pulse"><i class="fa-solid fa-bell"></i> Vence Hoje (dia ${b.diaVencimento})</span>`;
+      dueCardHighlight = 'border-orange-300 bg-orange-50/35 ring-1 ring-orange-200/70';
+    } else if (daysUntil === 1) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300"><i class="fa-solid fa-bell"></i> Vence Amanhã (dia ${b.diaVencimento})</span>`;
+      dueCardHighlight = 'border-amber-300 bg-amber-50/30';
+    } else if (daysUntil === 2) {
+      dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-200"><i class="fa-solid fa-clock"></i> Vence em 2 dias (dia ${b.diaVencimento})</span>`;
+      dueCardHighlight = 'border-amber-200 bg-amber-50/20';
     } else {
       dueBadge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">Vence dia ${b.diaVencimento}</span>`;
     }
@@ -12732,7 +13050,7 @@ function renderPaymentsTab() {
     }
 
     html += `
-      <div class="p-3.5 sm:p-4 bg-white rounded-2xl border ${isEmergencyBill ? 'border-emerald-300 bg-emerald-50/40 ring-1 ring-emerald-200/70' : (b.isPaid ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200')} shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-indigo-200 transition">
+      <div class="p-3.5 sm:p-4 bg-white rounded-2xl border ${isEmergencyBill ? 'border-emerald-300 bg-emerald-50/40 ring-1 ring-emerald-200/70' : (b.isPaid ? 'border-emerald-200/80 bg-emerald-50/20' : (dueCardHighlight || 'border-slate-200'))} shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-indigo-200 transition">
         <div class="flex items-start gap-3 min-w-0 flex-1">
           <div class="w-10 h-10 rounded-2xl ${catColor} flex items-center justify-center shrink-0 mt-0.5 text-sm shadow-inner">
             <i class="fa-solid ${catIcon}"></i>
