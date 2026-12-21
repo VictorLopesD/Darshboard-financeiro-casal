@@ -9502,6 +9502,9 @@ function refreshAllUI() {
   renderSettingsMonthsManager();
   renderNotificationBell();
   refreshAIChatContext();
+  if (typeof recomputeBankAuditIfOpen === 'function') {
+    recomputeBankAuditIfOpen();
+  }
 }
 
 
@@ -18656,6 +18659,8 @@ window.executeMiaAction = function(action, data) {
       if (sec) sec.scrollIntoView({ behavior: 'smooth' });
     } else if (action === 'openSettings') {
       switchTab('settings');
+    } else if (action === 'openBankAudit') {
+      openBankAuditModal();
     } else if (action === 'prefillModal') {
       if (data) {
         const decoded = JSON.parse(decodeURIComponent(data));
@@ -18777,6 +18782,15 @@ async function sendAIChatMessage(userText) {
     // 3. Monta contexto financeiro em tempo real
     const ctx = getLiveFinancialContext();
 
+    // 3.5 Verifica se o usuário colou linhas de extrato bancário direto no chat
+    if (typeof looksLikePastedBankStatement === 'function' && looksLikePastedBankStatement(userText)) {
+      await new Promise((res) => setTimeout(res, 350));
+      const summaryReply = runQuickBankAuditFromChatText(userText);
+      if (typingIndicator) typingIndicator.classList.add('hidden');
+      appendChatMessageToUI('model', summaryReply);
+      return;
+    }
+
     // 4. Verifica se é um comando direto de lançamento em linguagem natural
     const parsedCmd = parseTransactionCommand(userText);
     if (parsedCmd) {
@@ -18852,10 +18866,12 @@ Você está integrada diretamente na interface do app "Finanças Casal & Gatos".
 Quando o usuário perguntar se você consegue alterar registros, adicionar despesas ou mexer nas contas:
 - Responda afirmativamente com entusiasmo: Sim!
 - Explique que você entende comandos naturais no chat como "Lançar despesa de R$ 50 no Mercado", que você pode abrir o modal de lançamento já preenchido, e que eles também podem navegar para o Extrato para editar ou excluir registros existentes.
-- Você pode e deve incluir botões de ação interativos quando o usuário quiser criar ou alterar registros, usando a sintaxe especial:
+- Você pode e deve incluir botões de ação interativos quando o usuário quiser criar, conferir extrato bancário ou alterar registros, usando a sintaxe especial:
+  [action:openBankAudit|🏦 Conferir Extrato Bancário]
   [action:openModal|➕ Novo Lançamento]
   [action:openExtrato|📋 Ir para Extrato]
   [action:openCards|💳 Ajustar Cartões]
+- Você também sabe CONFERIR EXTRATOS BANCÁRIOS (CSV, OFX, Excel, TXT, PDF, Print ou texto colado) e cruzar com os lançamentos registrados no painel para apontar o que bate, divergências de valor, gastos que faltam lançar e contas pendentes que já foram pagas no banco.
 
 DADOS FINANCEIROS EM TEMPO REAL DE VICTOR & RAFAELA:
 - Mês de Referência: ${ctx.monthLabel}
@@ -18866,6 +18882,7 @@ DADOS FINANCEIROS EM TEMPO REAL DE VICTOR & RAFAELA:
 - Cofre de Dívidas Congeladas: ${formatBRL(ctx.totalCofre)} (${ctx.cartoesPausadosNomes.join(' | ')})
 - Gastos com Pets / Gatos no Mês: ${formatBRL(ctx.gastosGatos)}
 - Top Categorias de Despesas: ${ctx.topCategorias.join(', ') || 'Sem despesas cadastradas'}
+${typeof bankAuditState !== 'undefined' && bankAuditState.lastSummaryText ? `\nÚLTIMA CONFERÊNCIA DE EXTRATO BANCÁRIO REALIZADA:\n${bankAuditState.lastSummaryText}\n` : ''}
 
 DIRETRIZES DE RESPOSTA:
 - Responda em português do Brasil.
@@ -18875,7 +18892,7 @@ DIRETRIZES DE RESPOSTA:
 `;
 
   // Tenta modelos compatíveis
-  const candidateModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
   let lastErr = null;
 
   for (const model of candidateModels) {
@@ -18956,7 +18973,37 @@ function generateSmartOfflineAdvice(userText, ctx, hadApiError = false) {
     query.includes('o que você faz') ||
     query.includes('o que voce faz');
 
-  if (asksAboutRecordAltering) {
+  const asksAboutBankAudit =
+    query.includes('extrato') ||
+    query.includes('conciliar') ||
+    query.includes('conciliação') ||
+    query.includes('conciliacao') ||
+    query.includes('conferir') ||
+    query.includes('conferência') ||
+    query.includes('conferencia') ||
+    query.includes('bater') ||
+    (query.includes('banco') && (query.includes('verific') || query.includes('compar') || query.includes('confer')));
+
+  if (asksAboutBankAudit) {
+    const lastRes = (typeof bankAuditState !== 'undefined') ? bankAuditState.lastResult : null;
+    const lastSnippet = lastRes
+      ? `\n\n* **Última conferência (${escapeHTML(lastRes.sourceName)}):** ✅ **${lastRes.matched.length}** batem, ⚠️ **${lastRes.valueMismatch.length}** divergência(s), 🚨 **${lastRes.missingInSystem.length}** faltam lançar e 📌 **${lastRes.missingInBank.length}** só no sistema.`
+      : '';
+    content = `
+**Miau! Eu confiro o extrato do banco pra vocês na hora!** 🏦🐾
+
+Eu cruzo cada movimentação do seu banco com os lançamentos de **${ctx.monthLabel}** no painel e mostro:
+
+* **✅ O que bate certinho** (e ainda aviso se algo já pago no banco ainda está marcado como *Pendente* aqui para você confirmar com 1 clique!).
+* **🚨 O que está no banco mas faltou lançar** (com botão para lançar individualmente ou importar tudo de uma vez).
+* **⚠️ Possíveis divergências de valor** (mesma conta, valor diferente).
+* **📌 O que está no painel mas não apareceu no extrato**.
+
+Aceito **CSV, OFX, Excel (.xlsx/.xls), TXT**, **PDF / Print** (com a chave Gemini) ou você pode simplesmente **colar as linhas do extrato**!${lastSnippet}
+
+[action:openBankAudit|🏦 Abrir Conferência de Extrato]
+    `;
+  } else if (asksAboutRecordAltering) {
     content = `
 **Sim, com certeza!** 🐾 Eu consigo te ajudar a criar, visualizar e gerenciar registros e finanças do casal!
 
@@ -19167,3 +19214,1738 @@ function scrollAIChatToBottom() {
   }
 }
 
+
+
+// ============================================================
+// 15. MIA IA — CONFERÊNCIA / CONCILIAÇÃO DE EXTRATO BANCÁRIO
+// ============================================================
+
+const bankAuditState = {
+  file: null,
+  rawItems: [],
+  sourceName: '',
+  monthId: '',
+  scope: 'all',
+  isCardBill: false,
+  activeTab: 'missing',
+  selectedMissingIds: new Set(),
+  lastResult: null,
+  lastSummaryText: '',
+  dropzoneBound: false
+};
+
+const BANK_AUDIT_STOPWORDS = new Set([
+  'pix', 'enviado', 'recebido', 'transferencia', 'transf', 'pagamento', 'pagto', 'pag',
+  'compra', 'debito', 'credito', 'cartao', 'ted', 'doc', 'boleto', 'fatura', 'conta',
+  'de', 'do', 'da', 'dos', 'das', 'para', 'por', 'em', 'no', 'na', 'nos', 'nas', 'com',
+  'ltda', 'sa', 'me', 'epp', 'eireli', 'br', 'brasil', 'sp', 'rj', 'mg', 'rs', 'pr', 'sc',
+  'valor', 'saldo', 'taxa', 'tarifa', 'ref', 'mensal', 'mensalidade'
+]);
+
+function openBankAuditModal(prefillText = null) {
+  const modal = document.getElementById('modal-bank-audit');
+  if (!modal) return;
+
+  // Popula seletor de mês
+  const monthSel = document.getElementById('bank-audit-month');
+  if (monthSel) {
+    const prev = bankAuditState.monthId || currentMonth;
+    let html = `<option value="auto">✨ Detectar automaticamente pelas datas do extrato</option>`;
+    MONTHS_LIST.forEach((m) => {
+      html += `<option value="${m.id}">${escapeHTML(m.label)}</option>`;
+    });
+    monthSel.innerHTML = html;
+    if (prev === 'auto' || MONTHS_LIST.some((m) => m.id === prev)) {
+      monthSel.value = prev;
+    } else {
+      monthSel.value = currentMonth;
+    }
+  }
+
+  // Popula seletor de escopo (Todos, Somente Conta, ou Cartões Ativos)
+  const scopeSel = document.getElementById('bank-audit-scope');
+  if (scopeSel) {
+    const prevScope = bankAuditState.scope || 'all';
+    const activeCards = (dbState?.cards || []).filter((c) => c.status === 'ativo');
+    let html = `
+      <option value="all">📋 Todos os lançamentos do mês (Conta + Cartões)</option>
+      <option value="conta">🏦 Somente Conta (Pix / Dinheiro / Débito)</option>
+    `;
+    activeCards.forEach((c) => {
+      html += `<option value="${c.id}">💳 Cartão ${escapeHTML(c.nome)} (${escapeHTML(c.titular)})</option>`;
+    });
+    scopeSel.innerHTML = html;
+    if (Array.from(scopeSel.options).some((o) => o.value === prevScope)) {
+      scopeSel.value = prevScope;
+    } else {
+      scopeSel.value = 'all';
+    }
+  }
+
+  const cardBillChk = document.getElementById('bank-audit-is-card-bill');
+  if (cardBillChk) cardBillChk.checked = !!bankAuditState.isCardBill;
+
+  if (typeof prefillText === 'string' && prefillText.trim()) {
+    const txtEl = document.getElementById('bank-audit-text');
+    if (txtEl) txtEl.value = prefillText;
+    resetBankAuditView();
+  } else if (bankAuditState.lastResult && bankAuditState.rawItems.length > 0) {
+    // Se já há conferência carregada, re-renderiza atualizada
+    const inputSec = document.getElementById('bank-audit-input-section');
+    const resSec = document.getElementById('bank-audit-results-section');
+    if (inputSec) inputSec.classList.add('hidden');
+    if (resSec) resSec.classList.remove('hidden');
+    const updated = reconcileBankStatement(bankAuditState.rawItems, bankAuditState.monthId, bankAuditState.scope, bankAuditState.sourceName);
+    bankAuditState.lastResult = updated;
+    bankAuditState.lastSummaryText = buildBankAuditPlainSummary(updated);
+    renderBankAuditResults(updated);
+  } else {
+    resetBankAuditView();
+  }
+
+  // Vincula drag & drop uma única vez
+  if (!bankAuditState.dropzoneBound) {
+    const dz = document.getElementById('bank-audit-dropzone');
+    if (dz) {
+      ['dragenter', 'dragover'].forEach((ev) => {
+        dz.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dz.classList.add('border-indigo-500', 'bg-indigo-100/70');
+        });
+      });
+      ['dragleave', 'drop'].forEach((ev) => {
+        dz.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dz.classList.remove('border-indigo-500', 'bg-indigo-100/70');
+        });
+      });
+      dz.addEventListener('drop', (e) => {
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) {
+          setBankAuditFile(files[0]);
+        }
+      });
+      bankAuditState.dropzoneBound = true;
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeBankAuditModal() {
+  const modal = document.getElementById('modal-bank-audit');
+  if (modal) modal.classList.add('hidden');
+}
+
+function onBankAuditScopeChange() {
+  const scopeVal = document.getElementById('bank-audit-scope')?.value || 'all';
+  const cardBillChk = document.getElementById('bank-audit-is-card-bill');
+  if (!cardBillChk) return;
+  const isSpecificCard = scopeVal !== 'all' && scopeVal !== 'conta';
+  cardBillChk.checked = isSpecificCard;
+}
+
+function setBankAuditFile(file) {
+  bankAuditState.file = file || null;
+  const pill = document.getElementById('bank-audit-file-pill');
+  const nameEl = document.getElementById('bank-audit-file-name');
+  if (file && pill && nameEl) {
+    nameEl.textContent = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
+    pill.classList.remove('hidden');
+  } else if (pill) {
+    pill.classList.add('hidden');
+  }
+}
+
+function handleBankAuditFileSelect(e) {
+  const file = e?.target?.files?.[0] || null;
+  if (file) setBankAuditFile(file);
+}
+
+function clearBankAuditFile() {
+  const fileInput = document.getElementById('bank-audit-file');
+  if (fileInput) fileInput.value = '';
+  setBankAuditFile(null);
+}
+
+function resetBankAuditView() {
+  const inputSec = document.getElementById('bank-audit-input-section');
+  const resSec = document.getElementById('bank-audit-results-section');
+  const loading = document.getElementById('bank-audit-loading');
+  if (inputSec) inputSec.classList.remove('hidden');
+  if (resSec) resSec.classList.add('hidden');
+  if (loading) loading.classList.add('hidden');
+}
+
+function setBankAuditLoading(isLoading, message = 'Mia está lendo e cruzando seu extrato com os lançamentos do painel...') {
+  const loading = document.getElementById('bank-audit-loading');
+  const textEl = document.getElementById('bank-audit-loading-text');
+  const btn = document.getElementById('bank-audit-analyze-btn');
+  if (textEl) textEl.textContent = message;
+  if (loading) loading.classList.toggle('hidden', !isLoading);
+  if (btn) btn.disabled = !!isLoading;
+}
+
+/**
+ * Lê arquivo texto como UTF-8 e faz fallback para ISO-8859-1 (comum em bancos brasileiros)
+ */
+async function readFileAsTextSmart(file) {
+  const buffer = await file.arrayBuffer();
+  const utf8 = new TextDecoder('utf-8').decode(buffer);
+  if (utf8.includes('\uFFFD')) {
+    try {
+      return new TextDecoder('iso-8859-1').decode(buffer);
+    } catch (e) {
+      return utf8;
+    }
+  }
+  return utf8;
+}
+
+/**
+ * Converte valor monetário de extrato bancário mantendo sinal (-1 despesa, +1 receita, 0 neutro)
+ */
+function parseBankAmountBR(rawVal) {
+  if (rawVal === null || rawVal === undefined) return null;
+  if (typeof rawVal === 'number') {
+    if (isNaN(rawVal) || rawVal === 0) return null;
+    return {
+      amount: Math.round(Math.abs(rawVal) * 100) / 100,
+      sign: rawVal < 0 ? -1 : 1
+    };
+  }
+  let s = String(rawVal).trim();
+  if (!s) return null;
+
+  let sign = 0;
+  // Padrão contábil: (150,00)
+  if (/^\(.*\)$/.test(s)) {
+    sign = -1;
+    s = s.slice(1, -1).trim();
+  }
+  // Sufixos D (Débito) / C (Crédito)
+  if (/\bD\s*$/i.test(s) || /\(\s*-\s*\)/.test(s)) {
+    sign = -1;
+    s = s.replace(/\bD\s*$/i, '').replace(/\(\s*-\s*\)/g, '').trim();
+  } else if (/\bC\s*$/i.test(s) || /\(\s*\+\s*\)/.test(s)) {
+    sign = 1;
+    s = s.replace(/\bC\s*$/i, '').replace(/\(\s*\+\s*\)/g, '').trim();
+  }
+  // Sinal negativo/positivo na frente ou atrás (ex: "-150,00", "R$ -150,00", "150,00-")
+  if (/^-/.test(s) || /R\$\s*-/i.test(s) || /-\s*$/.test(s)) {
+    sign = -1;
+    s = s.replace(/-/g, '').trim();
+  } else if (/^\+/.test(s) || /R\$\s*\+/i.test(s) || /\+\s*$/.test(s)) {
+    sign = 1;
+    s = s.replace(/\+/g, '').trim();
+  }
+
+  const num = parseDecimalBR(s);
+  if (isNaN(num) || num <= 0) return null;
+  return {
+    amount: Math.round(Math.abs(num) * 100) / 100,
+    sign: sign || 1
+  };
+}
+
+/**
+ * Converte datas de extratos bancários (DD/MM/YYYY, DD/MM/YY, DD/MM, YYYY-MM-DD, YYYYMMDD, serial Excel)
+ */
+function parseBankDateBR(rawVal, fallbackYear = null) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return null;
+  const defYear = parseInt(fallbackYear, 10) || parseInt((currentMonth || '2026-12').split('-')[0], 10) || new Date().getFullYear();
+
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    const y = rawVal.getFullYear();
+    const m = String(rawVal.getMonth() + 1).padStart(2, '0');
+    const d = String(rawVal.getDate()).padStart(2, '0');
+    return { dateStr: `${y}-${m}-${d}`, monthId: `${y}-${m}` };
+  }
+
+  // Serial numérico do Excel (ex: 46350)
+  if (typeof rawVal === 'number' && rawVal > 25000 && rawVal < 70000) {
+    const utcDays = Math.floor(rawVal - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!isNaN(dt.getTime())) {
+      const y = dt.getUTCFullYear();
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      return { dateStr: `${y}-${m}-${d}`, monthId: `${y}-${m}` };
+    }
+  }
+
+  const s = String(rawVal).trim();
+  if (!s) return null;
+
+  // OFX YYYYMMDD...
+  let m = s.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (m) {
+    const y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+    if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return { dateStr: `${m[1]}-${m[2]}-${m[3]}`, monthId: `${m[1]}-${m[2]}` };
+    }
+  }
+
+  // ISO YYYY-MM-DD ou YYYY/MM/DD
+  m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) {
+    const y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+    if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      const ms = String(mo).padStart(2, '0'), ds = String(d).padStart(2, '0');
+      return { dateStr: `${y}-${ms}-${ds}`, monthId: `${y}-${ms}` };
+    }
+  }
+
+  // BR DD/MM/YYYY ou DD-MM-YYYY ou DD/MM/YY
+  m = s.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+  if (m) {
+    const d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+    let y = parseInt(m[3], 10);
+    if (y < 100) y += 2000;
+    if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      const ms = String(mo).padStart(2, '0'), ds = String(d).padStart(2, '0');
+      return { dateStr: `${y}-${ms}-${ds}`, monthId: `${y}-${ms}` };
+    }
+  }
+
+  // BR curto DD/MM
+  m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\b|$)/);
+  if (m) {
+    const d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      const ms = String(mo).padStart(2, '0'), ds = String(d).padStart(2, '0');
+      return { dateStr: `${defYear}-${ms}-${ds}`, monthId: `${defYear}-${ms}` };
+    }
+  }
+
+  return null;
+}
+
+function isSummaryOrHeaderLine(desc) {
+  const norm = normalizeTextSimple(desc);
+  if (!norm) return true;
+  const ignorePatterns = [
+    /^saldo\b/,
+    /\bsaldo anterior\b/,
+    /\bsaldo do dia\b/,
+    /\bsaldo final\b/,
+    /\bsaldo atual\b/,
+    /\bsaldo total\b/,
+    /\bsaldo disponivel\b/,
+    /\bsaldo bloqueado\b/,
+    /^s\s*a\s*l\s*d\s*o$/,
+    /^total\b/,
+    /^subtotal\b/,
+    /^total de entradas\b/,
+    /^total de saidas\b/,
+    /^resumo\b/
+  ];
+  return ignorePatterns.some((rx) => rx.test(norm));
+}
+
+function resolveBankItemType(sign, isCardBill, desc = '', explicitType = null) {
+  if (explicitType === 'despesa' || explicitType === 'receita') return explicitType;
+  const norm = normalizeTextSimple(desc);
+  if (isCardBill) {
+    // Em fatura de cartão, positivos são despesas e negativos são estorno/pagamento de fatura
+    if (sign < 0 || /\b(pagamento recebido|estorno|credito na fatura|desconto fatura)\b/.test(norm)) {
+      return 'receita';
+    }
+    return 'despesa';
+  }
+  return sign < 0 ? 'despesa' : 'receita';
+}
+
+/**
+ * Parser determinístico de arquivos OFX (bancos brasileiros)
+ */
+function parseOFXStatement(text, isCardBill = false) {
+  const items = [];
+  if (!text) return items;
+  const blocks = text.match(/<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>))/gi) || [];
+
+  blocks.forEach((blk, idx) => {
+    const getTag = (tag) => {
+      const rx = new RegExp(`<${tag}>([^<\\r\\n]+)`, 'i');
+      const m = blk.match(rx);
+      return m ? m[1].trim() : '';
+    };
+    const amtRaw = getTag('TRNAMT');
+    const dtRaw = getTag('DTPOSTED');
+    const memo = getTag('MEMO');
+    const name = getTag('NAME');
+    const trnType = getTag('TRNTYPE').toUpperCase();
+
+    const desc = [name, memo].filter(Boolean).join(' - ').replace(/\s+/g, ' ').trim() || 'Lançamento Bancário';
+    if (isSummaryOrHeaderLine(desc)) return;
+
+    const parsedAmt = parseBankAmountBR(amtRaw);
+    if (!parsedAmt) return;
+
+    let sign = parsedAmt.sign;
+    if (trnType === 'DEBIT' || trnType === 'PAYMENT' || trnType === 'FEE' || trnType === 'POS') sign = -1;
+    else if (trnType === 'CREDIT' || trnType === 'DEP') sign = 1;
+
+    const parsedDate = parseBankDateBR(dtRaw);
+    const tipo = resolveBankItemType(sign, isCardBill, desc);
+
+    items.push({
+      id: `bank_ofx_${idx + 1}`,
+      data: parsedDate?.dateStr || '',
+      mes: parsedDate?.monthId || '',
+      descricao: desc,
+      valor: parsedAmt.amount,
+      tipo
+    });
+  });
+
+  return items;
+}
+
+/**
+ * Parser de linha CSV respeitando aspas
+ */
+function parseCSVLine(line, delimiter = ',') {
+  const result = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      result.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+/**
+ * Converte matriz de linhas (CSV ou Excel) em itens normalizados de extrato
+ */
+function parseTabularRowsToItems(rows, isCardBill = false, fallbackYear = null) {
+  const items = [];
+  if (!Array.isArray(rows) || rows.length === 0) return items;
+
+  // Localiza linha de cabeçalho nas primeiras 20 linhas (Inter/Santander/Itaú colocam metadados no topo)
+  let headerRowIdx = -1;
+  let colMap = { date: -1, desc: -1, descExtra: -1, value: -1, debit: -1, credit: -1, type: -1 };
+
+  const scanLimit = Math.min(20, rows.length);
+  for (let r = 0; r < scanLimit; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const normCells = row.map((c) => normalizeTextSimple(c));
+
+    let foundDate = -1, foundDesc = -1, foundDescExtra = -1, foundVal = -1, foundDebit = -1, foundCredit = -1, foundType = -1;
+    normCells.forEach((cell, cIdx) => {
+      if (!cell) return;
+      if (foundDate < 0 && /^(data|dt|date|dia|release_date|data lancamento|data movimento|data da transacao)/.test(cell)) {
+        foundDate = cIdx;
+      } else if (foundDebit < 0 && /\b(debito|saida|saidas|debit|despesa)\b/.test(cell) && !cell.includes('saldo')) {
+        foundDebit = cIdx;
+      } else if (foundCredit < 0 && /\b(credito|entrada|entradas|credit|receita)\b/.test(cell) && !cell.includes('saldo')) {
+        foundCredit = cIdx;
+      } else if (foundVal < 0 && /\b(valor|amount|quantia|total|net_amount|valor \(r\$\)|valor r\$)\b/.test(cell) && !cell.includes('saldo')) {
+        foundVal = cIdx;
+      } else if (foundType < 0 && /^(tipo|d\/c|dc|natureza|operacao|type)$/.test(cell)) {
+        foundType = cIdx;
+      } else if (/\b(descricao|descri|historico|lancamento|titulo|title|memo|estabelecimento|beneficiario|detalhe|transaction_type)\b/.test(cell)) {
+        if (foundDesc < 0) foundDesc = cIdx;
+        else if (foundDescExtra < 0) foundDescExtra = cIdx;
+      }
+    });
+
+    if (foundDate >= 0 && (foundVal >= 0 || foundDebit >= 0 || foundCredit >= 0)) {
+      headerRowIdx = r;
+      colMap = { date: foundDate, desc: foundDesc, descExtra: foundDescExtra, value: foundVal, debit: foundDebit, credit: foundCredit, type: foundType };
+      break;
+    }
+    if (foundDesc >= 0 && (foundVal >= 0 || foundDebit >= 0 || foundCredit >= 0)) {
+      headerRowIdx = r;
+      colMap = { date: foundDate, desc: foundDesc, descExtra: foundDescExtra, value: foundVal, debit: foundDebit, credit: foundCredit, type: foundType };
+      break;
+    }
+  }
+
+  // Fallback sem cabeçalho: detecta colunas por padrão nas primeiras linhas com conteúdo
+  const startRow = headerRowIdx >= 0 ? headerRowIdx + 1 : 0;
+  if (headerRowIdx < 0) {
+    for (let r = 0; r < Math.min(10, rows.length); r++) {
+      const row = rows[r];
+      if (!Array.isArray(row) || row.length < 2) continue;
+      let dCol = -1, vCol = -1, tCol = -1;
+      row.forEach((cell, idx) => {
+        if (dCol < 0 && parseBankDateBR(cell, fallbackYear)) dCol = idx;
+        else if (vCol < 0 && parseBankAmountBR(cell) && /[\d.,]/.test(String(cell))) vCol = idx;
+        else if (tCol < 0 && String(cell || '').trim().length >= 3 && !/^\d+$/.test(String(cell).trim())) tCol = idx;
+      });
+      if (vCol >= 0 && (dCol >= 0 || tCol >= 0)) {
+        colMap = { date: dCol, desc: tCol, descExtra: -1, value: vCol, debit: -1, credit: -1, type: -1 };
+        break;
+      }
+    }
+  }
+
+  // Detecta se é fatura Nubank CSV padrão (date,title,amount) onde todos valores são positivos
+  let autoCardBill = isCardBill;
+  if (!autoCardBill && headerRowIdx >= 0) {
+    const hdrNorm = rows[headerRowIdx].map((c) => normalizeTextSimple(c)).join('|');
+    if (hdrNorm === 'date|title|amount' || hdrNorm.includes('fatura') || hdrNorm.includes('estabelecimento')) {
+      autoCardBill = true;
+    }
+  }
+
+  for (let r = startRow; r < rows.length; r++) {
+    const row = rows[r];
+    if (!Array.isArray(row) || row.every((c) => !String(c ?? '').trim())) continue;
+
+    const rawDate = colMap.date >= 0 ? row[colMap.date] : '';
+    const parsedDate = parseBankDateBR(rawDate, fallbackYear);
+
+    // Descrição
+    const descParts = [];
+    if (colMap.desc >= 0 && String(row[colMap.desc] ?? '').trim()) descParts.push(String(row[colMap.desc]).trim());
+    if (colMap.descExtra >= 0 && String(row[colMap.descExtra] ?? '').trim()) {
+      const extra = String(row[colMap.descExtra]).trim();
+      if (!descParts.includes(extra)) descParts.push(extra);
+    }
+    let desc = descParts.join(' - ').replace(/\s+/g, ' ').trim();
+    if (!desc) {
+      // Pega a primeira célula textual razoável da linha
+      const fallbackCell = row.find((c, idx) => idx !== colMap.date && idx !== colMap.value && idx !== colMap.debit && idx !== colMap.credit && String(c ?? '').trim().length >= 3);
+      desc = fallbackCell ? String(fallbackCell).trim() : '';
+    }
+    if (!desc || isSummaryOrHeaderLine(desc)) continue;
+
+    // Valor e tipo
+    let amount = 0;
+    let sign = -1;
+    let explicitType = null;
+
+    if (colMap.debit >= 0 || colMap.credit >= 0) {
+      const deb = colMap.debit >= 0 ? parseBankAmountBR(row[colMap.debit]) : null;
+      const cred = colMap.credit >= 0 ? parseBankAmountBR(row[colMap.credit]) : null;
+      if (deb && deb.amount > 0) {
+        amount = deb.amount;
+        sign = -1;
+        explicitType = 'despesa';
+      } else if (cred && cred.amount > 0) {
+        amount = cred.amount;
+        sign = 1;
+        explicitType = 'receita';
+      }
+    }
+
+    if (amount <= 0 && colMap.value >= 0) {
+      const valParsed = parseBankAmountBR(row[colMap.value]);
+      if (valParsed && valParsed.amount > 0) {
+        amount = valParsed.amount;
+        sign = valParsed.sign;
+      }
+    }
+
+    if (amount <= 0) continue;
+
+    if (!explicitType && colMap.type >= 0) {
+      const tNorm = normalizeTextSimple(row[colMap.type]);
+      if (/^(d|deb|debito|saida|despesa|-)$/.test(tNorm)) explicitType = 'despesa';
+      else if (/^(c|cred|credito|entrada|receita|\+)$/.test(tNorm)) explicitType = 'receita';
+    }
+
+    const tipo = resolveBankItemType(sign, autoCardBill, desc, explicitType);
+
+    items.push({
+      id: `bank_tab_${items.length + 1}`,
+      data: parsedDate?.dateStr || '',
+      mes: parsedDate?.monthId || '',
+      descricao: desc,
+      valor: amount,
+      tipo
+    });
+  }
+
+  return items;
+}
+
+function parseCSVStatement(text, isCardBill = false, fallbackYear = null) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  // Detecta delimitador dominante (; vs , vs \t)
+  const sample = lines.slice(0, 15).join('\n');
+  const counts = {
+    ';': (sample.match(/;/g) || []).length,
+    ',': (sample.match(/,/g) || []).length,
+    '\t': (sample.match(/\t/g) || []).length
+  };
+  let delimiter = ';';
+  if (counts['\t'] > counts[';'] && counts['\t'] > counts[',']) delimiter = '\t';
+  else if (counts[','] > counts[';'] && counts[';'] < 2) delimiter = ',';
+
+  const rows = lines.map((line) => parseCSVLine(line, delimiter));
+  return parseTabularRowsToItems(rows, isCardBill, fallbackYear);
+}
+
+function parseExcelStatement(arrayBuffer, isCardBill = false, fallbackYear = null) {
+  if (typeof XLSX === 'undefined') {
+    throw new Error('Biblioteca de leitura de Excel (XLSX) não carregada.');
+  }
+  const wb = XLSX.read(arrayBuffer, { type: 'array', cellDates: false });
+  let allItems = [];
+  for (const sheetName of wb.SheetNames) {
+    const sheet = wb.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+    const parsed = parseTabularRowsToItems(rows, isCardBill, fallbackYear);
+    if (parsed.length > 0) {
+      allItems = allItems.concat(parsed);
+      break;
+    }
+  }
+  return allItems;
+}
+
+/**
+ * Parser inteligente para texto colado de extrato bancário (1 linha por item ou bloco multi-linha)
+ */
+function parseTextStatement(text, isCardBill = false, fallbackYear = null) {
+  const clean = String(text || '').replace(/^\uFEFF/, '').trim();
+  if (!clean) return [];
+
+  // Se parecer CSV (muitos ; ou , consistentes), tenta CSV primeiro
+  const rawLines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const semiCount = rawLines.filter((l) => (l.match(/;/g) || []).length >= 2).length;
+  if (semiCount >= Math.max(2, Math.floor(rawLines.length * 0.5))) {
+    const csvItems = parseCSVStatement(clean, isCardBill, fallbackYear);
+    if (csvItems.length > 0) return csvItems;
+  }
+
+  const items = [];
+  // Expressão para valor monetário brasileiro/internacional (com sinal opcional, R$, D/C)
+  const amountRx = /((?:[+-]\s*)?(?:R\$\s*)?(?:[+-]\s*)?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2}|\.\d{2})(?:\s*[-+DC])?|\((?:R\$\s*)?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2}|\.\d{2})\))/gi;
+  const dateRx = /(\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?\b)/;
+
+  let currentContextDate = null;
+  let pendingDesc = '';
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    if (isSummaryOrHeaderLine(line)) continue;
+
+    // Linha só com data (comum ao copiar do Nubank/Inter/Mercado Pago)
+    const onlyDateMatch = line.match(/^(\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/);
+    if (onlyDateMatch) {
+      const d = parseBankDateBR(onlyDateMatch[1], fallbackYear);
+      if (d) currentContextDate = d;
+      continue;
+    }
+
+    const amtMatches = Array.from(line.matchAll(amountRx));
+    if (amtMatches.length === 0) {
+      // Pode ser uma linha de descrição cujo valor vem na próxima linha
+      const dateInLine = line.match(dateRx);
+      if (dateInLine) {
+        const d = parseBankDateBR(dateInLine[1], fallbackYear);
+        if (d) currentContextDate = d;
+        const rest = line.replace(dateInLine[0], '').trim();
+        if (rest.length >= 2) pendingDesc = rest;
+      } else if (line.length >= 2 && line.length <= 120) {
+        pendingDesc = line;
+      }
+      continue;
+    }
+
+    // Usa o último valor monetário da linha (em extratos com "Valor | Saldo", se houver 2 valores, pega o penúltimo quando o último é saldo)
+    let chosenAmtToken = amtMatches[amtMatches.length - 1][0];
+    if (amtMatches.length >= 2 && /\bsaldo\b/i.test(clean.slice(0, 300))) {
+      chosenAmtToken = amtMatches[amtMatches.length - 2][0];
+    }
+
+    const parsedAmt = parseBankAmountBR(chosenAmtToken);
+    if (!parsedAmt) continue;
+
+    // Extrai data da linha (ou usa data de contexto de bloco multi-linha)
+    const dateMatch = line.match(dateRx);
+    let parsedDate = dateMatch ? parseBankDateBR(dateMatch[1], fallbackYear) : currentContextDate;
+    if (dateMatch && parsedDate) currentContextDate = parsedDate;
+
+    // Extrai descrição removendo data e valores monetários
+    let desc = line;
+    if (dateMatch) desc = desc.replace(dateMatch[0], ' ');
+    amtMatches.forEach((m) => {
+      desc = desc.replace(m[0], ' ');
+    });
+    desc = desc.replace(/^[-•–|:\s]+|[-•–|:\s]+$/g, '').replace(/\s+/g, ' ').trim();
+
+    if ((!desc || desc.length < 2) && pendingDesc) {
+      desc = pendingDesc;
+      pendingDesc = '';
+    } else {
+      pendingDesc = '';
+    }
+
+    if (!desc || isSummaryOrHeaderLine(desc)) continue;
+
+    // Em texto colado sem sinal explícito (+/- ou D/C), infere tipo por palavras-chave ou assume despesa
+    const hasExplicitSign = /[+-]|\b[DC]\s*$/i.test(chosenAmtToken) || /^\(/.test(chosenAmtToken.trim());
+    let sign = parsedAmt.sign;
+    if (!hasExplicitSign) {
+      const norm = normalizeTextSimple(desc);
+      if (/\b(salario|pix recebido|recebido|deposito|ted recebida|rendimento|reembolso|estorno|credito)\b/.test(norm)) {
+        sign = 1;
+      } else {
+        sign = -1;
+      }
+    }
+
+    const tipo = resolveBankItemType(sign, isCardBill, desc);
+
+    items.push({
+      id: `bank_txt_${items.length + 1}`,
+      data: parsedDate?.dateStr || '',
+      mes: parsedDate?.monthId || '',
+      descricao: desc,
+      valor: parsedAmt.amount,
+      tipo
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Detecta se o usuário colou linhas de extrato bancário diretamente no chat da Mia
+ */
+function looksLikePastedBankStatement(text) {
+  if (!text) return false;
+  const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return false;
+  let linesWithMoney = 0;
+  lines.forEach((l) => {
+    if (/(?:R\$\s*)?[+-]?\s*(?:\d{1,3}(?:\.\d{3})+|\d+)[.,]\d{2}/.test(l)) {
+      linesWithMoney++;
+    }
+  });
+  return linesWithMoney >= 2;
+}
+
+/**
+ * Extrai transações de PDF, imagem (print) ou texto não estruturado usando a API Google Gemini
+ */
+async function extractBankStatementWithGemini({ file = null, text = '', isCardBill = false, fallbackYear = null }) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error('NO_GEMINI_KEY');
+  }
+
+  const defYear = parseInt(fallbackYear, 10) || parseInt((currentMonth || '2026-12').split('-')[0], 10) || new Date().getFullYear();
+
+  const prompt = `Você é um extrator preciso de extratos bancários e faturas de cartão brasileiros.
+Extraia TODAS as transações financeiras presentes neste ${file ? 'documento/imagem' : 'texto'} e retorne APENAS um JSON válido (sem markdown, sem comentários, sem texto antes ou depois) no formato:
+{
+  "banco": "Nome do banco ou cartão se identificável",
+  "itens": [
+    {
+      "data": "YYYY-MM-DD",
+      "descricao": "Descrição limpa da transação",
+      "valor": 123.45,
+      "tipo": "despesa"
+    }
+  ]
+}
+REGRAS:
+- "valor" deve ser número positivo com ponto decimal (ex: 150.75).
+- "tipo" deve ser "despesa" (saída, pagamento, compra, Pix enviado, débito${isCardBill ? ', compra na fatura do cartão' : ''}) ou "receita" (entrada, salário, Pix recebido, depósito, estorno).
+- Ignore linhas de "Saldo anterior", "Saldo do dia", "Saldo final", cabeçalhos e totais.
+- Se a data não tiver ano explícito, use o ano ${defYear}.
+- Extraia todos os itens sem omitir nenhum.`;
+
+  const parts = [{ text: prompt }];
+
+  if (file) {
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const commaIdx = res.indexOf(',');
+        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Falha ao ler o arquivo.'));
+      reader.readAsDataURL(file);
+    });
+    const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
+    parts.push({
+      inlineData: {
+        mimeType,
+        data: base64Data
+      }
+    });
+  } else if (text) {
+    parts.push({ text: `\nCONTEÚDO DO EXTRATO:\n${text.slice(0, 35000)}` });
+  }
+
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  let lastErr = null;
+
+  for (const model of candidateModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            maxOutputTokens: 8192
+          }
+        })
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleanedJson = rawOut.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleanedJson);
+      const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.itens) ? parsed.itens : []);
+
+      return rawList
+        .map((it, idx) => {
+          const val = parseDecimalBR(it.valor);
+          if (isNaN(val) || val <= 0) return null;
+          const dt = parseBankDateBR(it.data, defYear);
+          const desc = String(it.descricao || '').trim();
+          if (!desc || isSummaryOrHeaderLine(desc)) return null;
+          const tipo = (String(it.tipo || '').toLowerCase() === 'receita') ? 'receita' : 'despesa';
+          return {
+            id: `bank_ai_${idx + 1}`,
+            data: dt?.dateStr || '',
+            mes: dt?.monthId || '',
+            descricao: desc,
+            valor: Math.round(Math.abs(val) * 100) / 100,
+            tipo
+          };
+        })
+        .filter(Boolean);
+    } catch (e) {
+      lastErr = e;
+      console.warn(`[Mia Extrato] Modelo ${model} falhou na extração:`, e);
+    }
+  }
+
+  throw lastErr || new Error('Não foi possível extrair os dados do arquivo com o Gemini.');
+}
+
+/**
+ * Sugere categoria e responsável do sistema com base na descrição bancária
+ */
+function guessCategoryAndRespForBankItem(desc, tipo) {
+  const norm = normalizeTextSimple(desc);
+  const allCats = typeof getAllCategories === 'function' ? getAllCategories() : [];
+  const pickCat = (preferredName, fallback = 'Outros') => {
+    const exact = allCats.find((c) => normalizeTextSimple(c.name) === normalizeTextSimple(preferredName));
+    if (exact) return exact.name;
+    const partial = allCats.find((c) => normalizeTextSimple(c.name).includes(normalizeTextSimple(preferredName)));
+    return partial ? partial.name : fallback;
+  };
+
+  if (tipo === 'receita') {
+    if (norm.includes('victor')) return { categoria: pickCat('Salário Victor', 'Salário Victor'), responsavel: 'Victor' };
+    if (norm.includes('rafa')) return { categoria: pickCat('Salário Rafaela', 'Salário Rafaela'), responsavel: 'Rafaela' };
+    if (/\b(salario|pagto|folha|remuneracao)\b/.test(norm)) {
+      const salCat = currentUser === 'Victor' ? 'Salário Victor' : 'Salário Rafaela';
+      return { categoria: pickCat(salCat, salCat), responsavel: currentUser || 'Casa' };
+    }
+    return { categoria: pickCat('Outros', 'Outros'), responsavel: 'Casa' };
+  }
+
+  if (/\b(racao|petlove|cobasi|petz|whiskas|golden|premier)\b/.test(norm)) {
+    return { categoria: pickCat('Pets / Gatos: Ração', 'Pets / Gatos'), responsavel: 'Gatos' };
+  }
+  if (/\b(areia|pipicat|katbom|granulado)\b/.test(norm)) {
+    return { categoria: pickCat('Pets / Gatos: Areia', 'Pets / Gatos'), responsavel: 'Gatos' };
+  }
+  if (/\b(vet|veterinar|clinica pet|gato|gatos)\b/.test(norm)) {
+    return { categoria: pickCat('Pets / Gatos: Veterinário', 'Pets / Gatos'), responsavel: 'Gatos' };
+  }
+  if (/\b(aluguel|condominio|quintoandar|imobiliaria)\b/.test(norm)) {
+    return { categoria: pickCat('Moradia', 'Moradia'), responsavel: 'Casa' };
+  }
+  if (/\b(enel|eletropaulo|cpfl|cemig|sabesp|claro|vivo|tim|oi|internet|energia|agua|gas|comgas|das mei|mei)\b/.test(norm)) {
+    return { categoria: pickCat('Contas de Consumo', 'Contas de Consumo'), responsavel: 'Casa' };
+  }
+  if (/\b(mercado|supermercado|carrefour|assai|atacadao|extra|pao de acucar|dia |oxxo|hortifruti|acougue|padaria|feira|sonda|hirota)\b/.test(norm)) {
+    return { categoria: pickCat('Mercado', 'Mercado'), responsavel: 'Casa' };
+  }
+  if (/\b(ifood|rappi|uber eats|mcdonalds|mc donalds|burger|burguer|pizza|lanchonete|restaurante|pastel|sushi|bk |habibs|subway|outback)\b/.test(norm)) {
+    return { categoria: pickCat('Delivery', 'Delivery'), responsavel: 'Casa' };
+  }
+  if (/\b(uber|99app|99pop|posto|shell|ipiranga|petrobras|combustivel|gasolina|etanol|estacionamento|sem parar|pedagio|bilhete unico|metro)\b/.test(norm)) {
+    return { categoria: pickCat('Transporte', 'Transporte'), responsavel: 'Casa' };
+  }
+  if (/\b(drogasil|droga raia|drogaria|farmacia|pague menos|ultrafarma|panvel|medico|dentista|laboratorio|fleury|exame|barbearia)\b/.test(norm)) {
+    return { categoria: pickCat('Saúde', 'Saúde'), responsavel: 'Casa' };
+  }
+  if (/\b(spotify|netflix|disney|hbo|prime video|amazon prime|playstation|psn|steam|xbox|cinema|ingresso|show|bar )\b/.test(norm)) {
+    return { categoria: pickCat('Lazer', 'Lazer'), responsavel: 'Casa' };
+  }
+  if (/\b(fatura|mercado pago|picpay|santander|pan|bmg|nubank|inter|itau|bradesco)\b/.test(norm)) {
+    return { categoria: pickCat('Cartão de Crédito', 'Cartão de Crédito'), responsavel: 'Casa' };
+  }
+  if (/\b(reserva|caixinha|cdb|tesouro|poupanca)\b/.test(norm)) {
+    return { categoria: pickCat('Reserva de Emergência', 'Reserva de Emergência'), responsavel: 'Casa' };
+  }
+
+  return { categoria: pickCat('Outros', 'Outros'), responsavel: 'Casa' };
+}
+
+/**
+ * Calcula similaridade semântica leve (0 a 1) entre descrições de banco e do sistema
+ */
+function computeDescSimilarity(a, b) {
+  const tokenize = (s) => {
+    const clean = normalizeTextSimple(s).replace(/[^a-z0-9\s]/g, ' ');
+    return Array.from(new Set(
+      clean.split(/\s+/).filter((w) => w.length >= 2 && !BANK_AUDIT_STOPWORDS.has(w))
+    ));
+  };
+  const normA = normalizeTextSimple(a);
+  const normB = normalizeTextSimple(b);
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
+  if (normA.length >= 4 && normB.includes(normA)) return 0.85;
+  if (normB.length >= 4 && normA.includes(normB)) return 0.85;
+
+  const tokA = tokenize(a);
+  const tokB = tokenize(b);
+  if (tokA.length === 0 || tokB.length === 0) return 0;
+
+  let overlap = 0;
+  tokA.forEach((ta) => {
+    if (tokB.some((tb) => tb === ta || (ta.length >= 4 && tb.startsWith(ta)) || (tb.length >= 4 && ta.startsWith(tb)))) {
+      overlap++;
+    }
+  });
+
+  return overlap / Math.max(1, Math.min(tokA.length, tokB.length));
+}
+
+function getDaysDiffBetweenDates(dateA, dateB) {
+  if (!dateA || !dateB) return null;
+  const tA = new Date(`${dateA}T12:00:00`).getTime();
+  const tB = new Date(`${dateB}T12:00:00`).getTime();
+  if (isNaN(tA) || isNaN(tB)) return null;
+  return Math.round(Math.abs(tA - tB) / 86400000);
+}
+
+/**
+ * Motor determinístico de conciliação: Extrato Bancário x Lançamentos do Painel
+ */
+function reconcileBankStatement(bankItems, selectedMonth = 'auto', scope = 'all', sourceName = 'Extrato') {
+  const allCardIds = getAllCardIds();
+  const cleanBankItems = (bankItems || []).map((it, idx) => ({
+    ...it,
+    id: it.id || `bank_it_${idx + 1}`,
+    valor: Math.round((parseFloat(it.valor) || 0) * 100) / 100
+  })).filter((it) => it.valor > 0);
+
+  // Determina mês(es) alvo
+  let targetMonths = [];
+  if (selectedMonth && selectedMonth !== 'auto') {
+    targetMonths = [selectedMonth];
+  } else {
+    const detected = Array.from(new Set(cleanBankItems.map((it) => it.mes).filter(Boolean))).sort();
+    targetMonths = detected.length > 0 ? detected : [currentMonth];
+  }
+
+  // Se o usuário escolheu um mês específico, filtra itens do banco que pertencem explicitamente a outro mês apenas se houver mistura; mantém itens sem data
+  const bankItemsInScope = (selectedMonth && selectedMonth !== 'auto')
+    ? cleanBankItems.filter((it) => !it.mes || it.mes === selectedMonth)
+    : cleanBankItems;
+  const effectiveBankItems = bankItemsInScope.length > 0 ? bankItemsInScope : cleanBankItems;
+
+  // Coleta lançamentos do sistema nos meses alvo + escopo selecionado
+  let systemTxs = [];
+  targetMonths.forEach((mId) => {
+    systemTxs = systemTxs.concat(getTransactionsForMonth(mId));
+  });
+
+  if (scope === 'conta') {
+    systemTxs = systemTxs.filter((tx) => !getLinkedCardId(tx) && !allCardIds.has(tx.formaPagamento));
+  } else if (scope && scope !== 'all') {
+    systemTxs = systemTxs.filter((tx) => getLinkedCardId(tx) === scope || tx.formaPagamento === scope);
+  }
+
+  // Normaliza tipo efetivo do sistema (terceiros que somam receita contam como receita)
+  const getSysType = (tx) => (tx.tipo === 'receita' || (tx.tipo === 'terceiros' && tx.terceiroModo === 'somar_receita')) ? 'receita' : 'despesa';
+
+  const usedBank = new Set();
+  const usedSys = new Set();
+  const matched = [];
+  const valueMismatch = [];
+
+  // PASSO 1: Correspondência exata de valor (tolerância R$ 0,02) + mesmo tipo
+  const exactCandidates = [];
+  effectiveBankItems.forEach((bItem) => {
+    systemTxs.forEach((sysTx) => {
+      if (getSysType(sysTx) !== bItem.tipo) return;
+      const sysVal = Math.round((parseFloat(sysTx.valor) || 0) * 100) / 100;
+      const valDiff = Math.abs(bItem.valor - sysVal);
+      if (valDiff > 0.02) return;
+
+      const sim = computeDescSimilarity(bItem.descricao, sysTx.descricao);
+      const sysDate = getTransactionDueDate(sysTx);
+      const daysDiff = getDaysDiffBetweenDates(bItem.data, sysDate);
+
+      let score = 100 - valDiff * 100;
+      score += sim * 60;
+      if (daysDiff !== null) {
+        if (daysDiff === 0) score += 30;
+        else if (daysDiff <= 2) score += 22;
+        else if (daysDiff <= 5) score += 14;
+        else if (daysDiff <= 12) score += 6;
+      }
+
+      exactCandidates.push({ bItem, sysTx, score, sim, daysDiff });
+    });
+  });
+
+  exactCandidates.sort((a, b) => b.score - a.score);
+  exactCandidates.forEach((cand) => {
+    if (usedBank.has(cand.bItem.id) || usedSys.has(cand.sysTx.id)) return;
+    usedBank.add(cand.bItem.id);
+    usedSys.add(cand.sysTx.id);
+    const isPendingInSystem = cand.sysTx.status !== 'pago' && cand.sysTx.status !== 'recebido';
+    matched.push({
+      bankItem: cand.bItem,
+      sysTx: cand.sysTx,
+      score: Math.round(cand.score),
+      isPendingInSystem
+    });
+  });
+
+  // PASSO 2: Possível divergência de valor (mesmo tipo + alta similaridade de descrição)
+  const mismatchCandidates = [];
+  effectiveBankItems.forEach((bItem) => {
+    if (usedBank.has(bItem.id)) return;
+    systemTxs.forEach((sysTx) => {
+      if (usedSys.has(sysTx.id)) return;
+      if (getSysType(sysTx) !== bItem.tipo) return;
+
+      const sim = computeDescSimilarity(bItem.descricao, sysTx.descricao);
+      if (sim < 0.45) return;
+
+      const sysVal = Math.round((parseFloat(sysTx.valor) || 0) * 100) / 100;
+      const maxVal = Math.max(bItem.valor, sysVal, 1);
+      const relDiff = Math.abs(bItem.valor - sysVal) / maxVal;
+      const sysDate = getTransactionDueDate(sysTx);
+      const daysDiff = getDaysDiffBetweenDates(bItem.data, sysDate);
+
+      let score = sim * 100 - relDiff * 25;
+      if (daysDiff !== null && daysDiff <= 7) score += 15;
+
+      mismatchCandidates.push({ bItem, sysTx, score, sim, diff: Math.round((bItem.valor - sysVal) * 100) / 100 });
+    });
+  });
+
+  mismatchCandidates.sort((a, b) => b.score - a.score);
+  mismatchCandidates.forEach((cand) => {
+    if (usedBank.has(cand.bItem.id) || usedSys.has(cand.sysTx.id)) return;
+    usedBank.add(cand.bItem.id);
+    usedSys.add(cand.sysTx.id);
+    valueMismatch.push({
+      bankItem: cand.bItem,
+      sysTx: cand.sysTx,
+      diff: cand.diff,
+      similarity: cand.sim
+    });
+  });
+
+  // PASSO 3: Restantes — Faltam lançar no sistema x Só existem no sistema
+  const missingInSystem = effectiveBankItems
+    .filter((bItem) => !usedBank.has(bItem.id))
+    .map((bItem) => {
+      const guess = guessCategoryAndRespForBankItem(bItem.descricao, bItem.tipo);
+      return {
+        ...bItem,
+        suggestedCategory: guess.categoria,
+        suggestedResponsavel: guess.responsavel
+      };
+    });
+
+  const missingInBank = systemTxs.filter((sysTx) => !usedSys.has(sysTx.id));
+
+  // Totais comparativos
+  const sumByType = (arr, typeGetter, valGetter, t) =>
+    Math.round(arr.filter((x) => typeGetter(x) === t).reduce((acc, x) => acc + (parseFloat(valGetter(x)) || 0), 0) * 100) / 100;
+
+  const bankEntradas = sumByType(effectiveBankItems, (x) => x.tipo, (x) => x.valor, 'receita');
+  const bankSaidas = sumByType(effectiveBankItems, (x) => x.tipo, (x) => x.valor, 'despesa');
+  const sysEntradas = sumByType(systemTxs, (x) => getSysType(x), (x) => x.valor, 'receita');
+  const sysSaidas = sumByType(systemTxs, (x) => getSysType(x), (x) => x.valor, 'despesa');
+  const pendingConfirmedCount = matched.filter((m) => m.isPendingInSystem).length;
+  const matchRate = effectiveBankItems.length > 0 ? Math.round((matched.length / effectiveBankItems.length) * 100) : 100;
+
+  const monthLabels = targetMonths.map((id) => {
+    const obj = MONTHS_LIST.find((m) => m.id === id) || buildMonthObject(id);
+    return obj ? obj.short : id;
+  });
+
+  return {
+    sourceName,
+    targetMonths,
+    monthLabelText: monthLabels.join(', '),
+    scope,
+    totalBankItems: effectiveBankItems.length,
+    totalSystemTxs: systemTxs.length,
+    matched,
+    valueMismatch,
+    missingInSystem,
+    missingInBank,
+    pendingConfirmedCount,
+    matchRate,
+    bankEntradas,
+    bankSaidas,
+    sysEntradas,
+    sysSaidas
+  };
+}
+
+/**
+ * Executa a leitura do arquivo/texto e a conferência completa
+ */
+async function runBankStatementAudit() {
+  const monthSel = document.getElementById('bank-audit-month')?.value || currentMonth;
+  const scopeSel = document.getElementById('bank-audit-scope')?.value || 'all';
+  const isCardBill = !!document.getElementById('bank-audit-is-card-bill')?.checked;
+  const pastedText = document.getElementById('bank-audit-text')?.value.trim() || '';
+  const file = bankAuditState.file;
+
+  if (!file && !pastedText) {
+    showToast('Envie um arquivo de extrato ou cole as linhas do extrato primeiro!', 'warning');
+    return;
+  }
+
+  const fallbackYear = (monthSel && monthSel !== 'auto') ? monthSel.split('-')[0] : currentMonth.split('-')[0];
+  let items = [];
+  let sourceName = file ? file.name : 'Extrato colado';
+
+  try {
+    setBankAuditLoading(true, file ? `Lendo "${file.name}" e cruzando com os lançamentos...` : 'Analisando o extrato colado e cruzando com os lançamentos...');
+
+    if (file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (ext === 'ofx' || ext === 'qfx') {
+        const text = await readFileAsTextSmart(file);
+        items = parseOFXStatement(text, isCardBill);
+      } else if (ext === 'csv') {
+        const text = await readFileAsTextSmart(file);
+        items = parseCSVStatement(text, isCardBill, fallbackYear);
+        if (items.length === 0) items = parseTextStatement(text, isCardBill, fallbackYear);
+      } else if (ext === 'xlsx' || ext === 'xls') {
+        const buf = await file.arrayBuffer();
+        items = parseExcelStatement(buf, isCardBill, fallbackYear);
+      } else if (ext === 'txt') {
+        const text = await readFileAsTextSmart(file);
+        items = parseTextStatement(text, isCardBill, fallbackYear);
+        if (items.length === 0 && getGeminiApiKey()) {
+          setBankAuditLoading(true, 'Usando a IA Gemini para extrair movimentações do arquivo TXT...');
+          items = await extractBankStatementWithGemini({ text, isCardBill, fallbackYear });
+        }
+      } else if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+        if (!getGeminiApiKey()) {
+          setBankAuditLoading(false);
+          showToast('Para ler PDF ou Print do extrato, configure sua chave gratuita do Gemini (ícone 🔑 na Mia). CSV, OFX, Excel e texto colado funcionam sem chave!', 'warning');
+          return;
+        }
+        setBankAuditLoading(true, `Mia (Gemini IA) está lendo seu ${ext === 'pdf' ? 'PDF' : 'print'} do extrato...`);
+        items = await extractBankStatementWithGemini({ file, isCardBill, fallbackYear });
+      } else {
+        const text = await readFileAsTextSmart(file);
+        items = parseTextStatement(text, isCardBill, fallbackYear);
+      }
+    } else {
+      items = parseTextStatement(pastedText, isCardBill, fallbackYear);
+      if (items.length === 0 && getGeminiApiKey()) {
+        setBankAuditLoading(true, 'Usando a IA Gemini para interpretar o texto do extrato...');
+        items = await extractBankStatementWithGemini({ text: pastedText, isCardBill, fallbackYear });
+      }
+    }
+
+    setBankAuditLoading(false);
+
+    if (!items || items.length === 0) {
+      showToast('Não encontrei movimentações com valores nesse extrato. Verifique o formato ou tente colar as linhas com data, descrição e valor.', 'warning');
+      return;
+    }
+
+    bankAuditState.rawItems = items;
+    bankAuditState.sourceName = sourceName;
+    bankAuditState.monthId = monthSel;
+    bankAuditState.scope = scopeSel;
+    bankAuditState.isCardBill = isCardBill;
+
+    const result = reconcileBankStatement(items, monthSel, scopeSel, sourceName);
+    bankAuditState.lastResult = result;
+    bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
+    bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+
+    // Seleciona automaticamente a aba mais útil para começar
+    if (result.missingInSystem.length > 0) bankAuditState.activeTab = 'missing';
+    else if (result.valueMismatch.length > 0) bankAuditState.activeTab = 'mismatch';
+    else if (result.missingInBank.length > 0) bankAuditState.activeTab = 'only_system';
+    else bankAuditState.activeTab = 'matched';
+
+    const inputSec = document.getElementById('bank-audit-input-section');
+    const resSec = document.getElementById('bank-audit-results-section');
+    if (inputSec) inputSec.classList.add('hidden');
+    if (resSec) resSec.classList.remove('hidden');
+
+    renderBankAuditResults(result);
+    showToast(`Extrato conferido! ${result.matched.length} de ${result.totalBankItems} lançamento(s) batem com o painel.`, 'success');
+  } catch (err) {
+    setBankAuditLoading(false);
+    console.error('[Mia Extrato] Erro ao conferir extrato:', err);
+    if (err.message === 'NO_GEMINI_KEY') {
+      showToast('Configure sua API Key do Gemini para analisar PDFs e imagens!', 'warning');
+    } else {
+      showToast(`Erro ao ler extrato: ${err.message || 'formato não reconhecido'}`, 'error');
+    }
+  }
+}
+
+function recomputeBankAuditIfOpen() {
+  const modal = document.getElementById('modal-bank-audit');
+  const resSec = document.getElementById('bank-audit-results-section');
+  if (!modal || modal.classList.contains('hidden')) return;
+  if (!resSec || resSec.classList.contains('hidden')) return;
+  if (!bankAuditState.rawItems || bankAuditState.rawItems.length === 0) return;
+
+  const updated = reconcileBankStatement(
+    bankAuditState.rawItems,
+    bankAuditState.monthId,
+    bankAuditState.scope,
+    bankAuditState.sourceName
+  );
+  bankAuditState.lastResult = updated;
+  bankAuditState.lastSummaryText = buildBankAuditPlainSummary(updated);
+
+  // Mantém selecionados apenas os itens que ainda faltam
+  const stillMissingIds = new Set(updated.missingInSystem.map((i) => i.id));
+  bankAuditState.selectedMissingIds = new Set(
+    Array.from(bankAuditState.selectedMissingIds).filter((id) => stillMissingIds.has(id))
+  );
+
+  renderBankAuditResults(updated);
+}
+
+function renderBankAuditResults(res) {
+  const titleEl = document.getElementById('bank-audit-result-title');
+  const subEl = document.getElementById('bank-audit-result-subtitle');
+  const kpisEl = document.getElementById('bank-audit-kpis');
+  const totalsEl = document.getElementById('bank-audit-totals-bar');
+  const bulkEl = document.getElementById('bank-audit-bulk-actions');
+  const tabsEl = document.getElementById('bank-audit-tabs');
+  const listEl = document.getElementById('bank-audit-items-list');
+
+  if (!kpisEl || !listEl) return;
+
+  const isPerfect = res.missingInSystem.length === 0 && res.valueMismatch.length === 0;
+  if (titleEl) {
+    titleEl.innerHTML = isPerfect
+      ? `<span class="text-emerald-700">✅ Extrato 100% conferido com o painel!</span>`
+      : `<span>🐾 Relatório de Conferência (${res.matchRate}% batendo)</span>`;
+  }
+  if (subEl) {
+    subEl.textContent = `Fonte: ${res.sourceName} • Período: ${res.monthLabelText} • ${res.totalBankItems} item(ns) no banco × ${res.totalSystemTxs} no painel`;
+  }
+
+  // KPIs
+  kpisEl.innerHTML = `
+    <button type="button" onclick="bankAuditSetTab('matched')" class="text-left p-3 rounded-2xl bg-emerald-50 border border-emerald-200 hover:border-emerald-400 transition">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">✅ Batem certinho</span>
+      <p class="text-xl font-extrabold font-display text-emerald-900 mt-0.5">${res.matched.length}</p>
+      <span class="text-[10px] text-emerald-700/90">${res.pendingConfirmedCount > 0 ? `${res.pendingConfirmedCount} pendente(s) no painel` : 'Todos confirmados'}</span>
+    </button>
+    <button type="button" onclick="bankAuditSetTab('missing')" class="text-left p-3 rounded-2xl bg-rose-50 border border-rose-200 hover:border-rose-400 transition">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-rose-700 block">🚨 Faltam lançar</span>
+      <p class="text-xl font-extrabold font-display text-rose-900 mt-0.5">${res.missingInSystem.length}</p>
+      <span class="text-[10px] text-rose-700/90">No banco, fora do painel</span>
+    </button>
+    <button type="button" onclick="bankAuditSetTab('mismatch')" class="text-left p-3 rounded-2xl bg-amber-50 border border-amber-200 hover:border-amber-400 transition">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">⚠️ Valor diferente</span>
+      <p class="text-xl font-extrabold font-display text-amber-900 mt-0.5">${res.valueMismatch.length}</p>
+      <span class="text-[10px] text-amber-800/90">Mesma conta, outro valor</span>
+    </button>
+    <button type="button" onclick="bankAuditSetTab('only_system')" class="text-left p-3 rounded-2xl bg-slate-100 border border-slate-200 hover:border-slate-400 transition">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600 block">📌 Só no sistema</span>
+      <p class="text-xl font-extrabold font-display text-slate-900 mt-0.5">${res.missingInBank.length}</p>
+      <span class="text-[10px] text-slate-500">Não constam neste extrato</span>
+    </button>
+  `;
+
+  // Barra de Totais (Banco vs Sistema)
+  if (totalsEl) {
+    const diffSaidas = Math.round((res.bankSaidas - res.sysSaidas) * 100) / 100;
+    const diffEntradas = Math.round((res.bankEntradas - res.sysEntradas) * 100) / 100;
+    totalsEl.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="flex items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-slate-200/80">
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-400">Saídas / Despesas</p>
+            <p class="text-xs text-slate-700 mt-0.5">Banco: <strong class="text-rose-700">${formatBRL(res.bankSaidas)}</strong> • Painel: <strong class="text-slate-900">${formatBRL(res.sysSaidas)}</strong></p>
+          </div>
+          <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${Math.abs(diffSaidas) <= 0.02 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+            ${Math.abs(diffSaidas) <= 0.02 ? 'Bate!' : `Dif: ${diffSaidas > 0 ? '+' : ''}${formatBRL(diffSaidas)}`}
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-slate-200/80">
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-400">Entradas / Receitas</p>
+            <p class="text-xs text-slate-700 mt-0.5">Banco: <strong class="text-emerald-700">${formatBRL(res.bankEntradas)}</strong> • Painel: <strong class="text-slate-900">${formatBRL(res.sysEntradas)}</strong></p>
+          </div>
+          <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${Math.abs(diffEntradas) <= 0.02 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+            ${Math.abs(diffEntradas) <= 0.02 ? 'Bate!' : `Dif: ${diffEntradas > 0 ? '+' : ''}${formatBRL(diffEntradas)}`}
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  // Ações rápidas em lote
+  if (bulkEl) {
+    const selectedCount = bankAuditState.selectedMissingIds.size;
+    if (res.pendingConfirmedCount > 0 || res.missingInSystem.length > 0) {
+      bulkEl.classList.remove('hidden');
+      let btns = '';
+      if (res.pendingConfirmedCount > 0) {
+        btns += `
+          <button type="button" onclick="bankAuditMarkAllMatchedPaid()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs active:scale-95 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-check-double"></i>
+            <span>Confirmar ${res.pendingConfirmedCount} pendente(s) como Pago</span>
+          </button>
+        `;
+      }
+      if (res.missingInSystem.length > 0) {
+        btns += `
+          <button type="button" onclick="bankAuditImportSelected()" ${selectedCount === 0 ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs active:scale-95 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-file-import"></i>
+            <span>Lançar ${selectedCount} faltante(s) selecionados</span>
+          </button>
+        `;
+      }
+      bulkEl.innerHTML = `
+        <span class="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+          <i class="fa-solid fa-wand-magic-sparkles text-emerald-600"></i>
+          <span>Ações rápidas da Mia:</span>
+        </span>
+        <div class="flex flex-wrap items-center gap-2">${btns}</div>
+      `;
+    } else {
+      bulkEl.classList.add('hidden');
+    }
+  }
+
+  // Abas
+  const tabsDef = [
+    { id: 'missing', label: `🚨 Faltam Lançar (${res.missingInSystem.length})` },
+    { id: 'mismatch', label: `⚠️ Divergências (${res.valueMismatch.length})` },
+    { id: 'only_system', label: `📌 Só no Sistema (${res.missingInBank.length})` },
+    { id: 'matched', label: `✅ Conferidos (${res.matched.length})` }
+  ];
+  if (tabsEl) {
+    tabsEl.innerHTML = tabsDef.map((t) => {
+      const active = bankAuditState.activeTab === t.id;
+      return `<button type="button" onclick="bankAuditSetTab('${t.id}')" class="whitespace-nowrap px-3 py-1.5 rounded-xl font-bold transition border ${
+        active
+          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+      }">${t.label}</button>`;
+    }).join('');
+  }
+
+  // Lista detalhada conforme aba ativa
+  const activeTab = bankAuditState.activeTab;
+
+  if (activeTab === 'missing') {
+    if (res.missingInSystem.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-6 text-center rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+          <p class="font-bold text-sm">🎉 Tudo do extrato já está lançado!</p>
+          <p class="text-emerald-700">Nenhum item do banco ficou de fora do painel.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const allSelected = res.missingInSystem.every((i) => bankAuditState.selectedMissingIds.has(i.id));
+    const headerBar = `
+      <div class="flex items-center justify-between px-2 py-1 text-[11px] text-slate-600">
+        <label class="inline-flex items-center gap-2 cursor-pointer font-semibold">
+          <input type="checkbox" ${allSelected ? 'checked' : ''} onchange="bankAuditToggleSelectAllMissing(this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+          <span>Selecionar todos os ${res.missingInSystem.length} itens faltantes</span>
+        </label>
+        <span class="text-slate-400">Entram como ✅ Pago/Recebido</span>
+      </div>
+    `;
+
+    listEl.innerHTML = headerBar + res.missingInSystem.map((item) => {
+      const checked = bankAuditState.selectedMissingIds.has(item.id);
+      const isRec = item.tipo === 'receita';
+      return `
+        <div class="p-3 rounded-2xl bg-white border border-rose-200/80 hover:border-rose-300 transition flex items-start sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0 flex-1">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="bankAuditToggleSelectMissing('${escapeHTML(item.id)}', this.checked)" class="mt-1 w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 shrink-0 cursor-pointer">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-bold text-slate-900 break-words">${escapeHTML(item.descricao)}</span>
+                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isRec ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                  ${isRec ? 'Receita' : 'Despesa'}
+                </span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5">
+                ${item.data ? `📅 ${formatDateBr(item.data)} • ` : ''}Sugestão: <strong>${escapeHTML(item.suggestedCategory)}</strong> (${escapeHTML(item.suggestedResponsavel)})
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row items-end sm:items-center gap-2 shrink-0">
+            <span class="text-sm font-extrabold ${isRec ? 'text-emerald-700' : 'text-rose-700'}">${isRec ? '+' : '-'}${formatBRL(item.valor)}</span>
+            <button type="button" onclick="bankAuditLaunchSingle('${escapeHTML(item.id)}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold active:scale-95 transition whitespace-nowrap flex items-center gap-1">
+              <i class="fa-solid fa-plus text-[10px]"></i>
+              <span>Lançar</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
+  if (activeTab === 'mismatch') {
+    if (res.valueMismatch.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-6 text-center rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900">
+          <p class="font-bold text-sm">✅ Nenhuma divergência de valor detectada!</p>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = res.valueMismatch.map((m) => {
+      const diffSign = m.diff > 0 ? '+' : '';
+      return `
+        <div class="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <p class="text-xs font-bold text-slate-900">
+              🏦 Banco: <span class="text-amber-900">${escapeHTML(m.bankItem.descricao)}</span>
+            </p>
+            <p class="text-xs text-slate-700">
+              📋 Painel: <strong>${escapeHTML(m.sysTx.descricao)}</strong> (${escapeHTML(m.sysTx.categoria)})
+            </p>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] pt-0.5">
+              <span class="px-2 py-0.5 rounded-lg bg-white border border-amber-200 font-bold text-slate-800">Banco: ${formatBRL(m.bankItem.valor)}</span>
+              <span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">Painel: ${formatBRL(m.sysTx.valor)}</span>
+              <span class="px-2 py-0.5 rounded-lg bg-amber-200/80 text-amber-950 font-extrabold">Dif: ${diffSign}${formatBRL(m.diff)}</span>
+            </div>
+          </div>
+          <button type="button" onclick="bankAuditEditSystemTx('${escapeHTML(m.sysTx.id)}')" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold active:scale-95 transition shrink-0 flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-pen text-[10px]"></i>
+            <span>Ajustar no Painel</span>
+          </button>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
+  if (activeTab === 'only_system') {
+    if (res.missingInBank.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-6 text-center rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900">
+          <p class="font-bold text-sm">✅ Todos os lançamentos do painel apareceram no extrato!</p>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = `
+      <p class="text-[11px] text-slate-500 px-1">
+        Estes lançamentos estão no painel mas não constam neste extrato (podem ter sido pagos em outro banco/cartão, ou ainda estão pendentes).
+      </p>
+    ` + res.missingInBank.map((tx) => {
+      const isPaid = tx.status === 'pago' || tx.status === 'recebido';
+      const isRec = tx.tipo === 'receita';
+      return `
+        <div class="p-3 rounded-2xl bg-white border border-slate-200 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-bold text-slate-900 truncate">${escapeHTML(tx.descricao)}</span>
+              <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+                ${isPaid ? '✅ Pago/Recebido' : '⏳ Pendente'}
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              📅 ${formatDateBr(getTransactionDueDate(tx))} • ${escapeHTML(tx.categoria)} • ${escapeHTML(tx.responsavel || 'Casa')}
+            </p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-sm font-extrabold ${isRec ? 'text-emerald-700' : 'text-slate-800'}">${isRec ? '+' : '-'}${formatBRL(tx.valor)}</span>
+            <button type="button" onclick="bankAuditEditSystemTx('${escapeHTML(tx.id)}')" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 flex items-center justify-center transition" title="Editar lançamento">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
+  // Aba: Conferidos (matched)
+  if (res.matched.length === 0) {
+    listEl.innerHTML = `
+      <div class="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+        Nenhum item conferido ainda. Verifique a aba <strong>Faltam Lançar</strong> ou o mês selecionado.
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = res.matched.map((m) => {
+    const isRec = m.bankItem.tipo === 'receita';
+    return `
+      <div class="p-3 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-xs font-bold text-slate-900 break-words">${escapeHTML(m.sysTx.descricao)}</span>
+            ${m.isPendingInSystem
+              ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800">⏳ Pendente no painel</span>`
+              : `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-700">✅ Pago &amp; Conferido</span>`
+            }
+          </div>
+          <p class="text-[11px] text-slate-500 mt-0.5">
+            🏦 Extrato: ${escapeHTML(m.bankItem.descricao)}${m.bankItem.data ? ` (${formatDateBr(m.bankItem.data)})` : ''}
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-sm font-extrabold ${isRec ? 'text-emerald-700' : 'text-slate-800'}">${formatBRL(m.bankItem.valor)}</span>
+          ${m.isPendingInSystem ? `
+            <button type="button" onclick="bankAuditMarkSinglePaid('${escapeHTML(m.sysTx.id)}')" class="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold active:scale-95 transition whitespace-nowrap">
+              Confirmar Pago
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function bankAuditSetTab(tab) {
+  bankAuditState.activeTab = tab;
+  if (bankAuditState.lastResult) renderBankAuditResults(bankAuditState.lastResult);
+}
+
+function bankAuditToggleSelectMissing(itemId, checked) {
+  if (checked) bankAuditState.selectedMissingIds.add(itemId);
+  else bankAuditState.selectedMissingIds.delete(itemId);
+  if (bankAuditState.lastResult) renderBankAuditResults(bankAuditState.lastResult);
+}
+
+function bankAuditToggleSelectAllMissing(checked) {
+  if (!bankAuditState.lastResult) return;
+  if (checked) {
+    bankAuditState.selectedMissingIds = new Set(bankAuditState.lastResult.missingInSystem.map((i) => i.id));
+  } else {
+    bankAuditState.selectedMissingIds.clear();
+  }
+  renderBankAuditResults(bankAuditState.lastResult);
+}
+
+function bankAuditLaunchSingle(itemId) {
+  const res = bankAuditState.lastResult;
+  if (!res) return;
+  const item = res.missingInSystem.find((i) => i.id === itemId);
+  if (!item) return;
+
+  const targetMonth = item.mes || (bankAuditState.monthId !== 'auto' ? bankAuditState.monthId : currentMonth);
+  const targetPayment = (bankAuditState.scope && bankAuditState.scope !== 'all' && bankAuditState.scope !== 'conta')
+    ? bankAuditState.scope
+    : 'pix';
+
+  openTransactionModal(item.tipo, null, {
+    tipo: item.tipo,
+    valor: item.valor,
+    descricao: item.descricao,
+    categoria: item.suggestedCategory || 'Outros',
+    responsavel: item.suggestedResponsavel || 'Casa',
+    formaPagamento: targetPayment,
+    mes: targetMonth,
+    data: item.data || buildDateForMonth(targetMonth, 10),
+    status: 'pago'
+  });
+}
+
+function bankAuditImportSelected() {
+  const res = bankAuditState.lastResult;
+  if (!res) return;
+  const toImport = res.missingInSystem.filter((i) => bankAuditState.selectedMissingIds.has(i.id));
+  if (toImport.length === 0) {
+    showToast('Selecione pelo menos um item faltante para lançar!', 'warning');
+    return;
+  }
+
+  const targetPayment = (bankAuditState.scope && bankAuditState.scope !== 'all' && bankAuditState.scope !== 'conta')
+    ? bankAuditState.scope
+    : 'pix';
+  const baseTs = Date.now();
+
+  toImport.forEach((item, idx) => {
+    const targetMonth = item.mes || (bankAuditState.monthId !== 'auto' ? bankAuditState.monthId : currentMonth);
+    const dueDate = item.data || buildDateForMonth(targetMonth, 10);
+    dbState.transactions.push({
+      id: `tx_bank_${baseTs}_${idx + 1}`,
+      tipo: item.tipo,
+      status: 'pago',
+      valor: item.valor,
+      mes: targetMonth,
+      data: dueDate,
+      dataVencimento: dueDate,
+      descricao: item.descricao,
+      categoria: item.suggestedCategory || 'Outros',
+      responsavel: item.suggestedResponsavel || 'Casa',
+      formaPagamento: targetPayment,
+      lancadoPor: currentUser,
+      parcelasTotal: 1,
+      parcelaAtual: 1,
+      recorrente: false
+    });
+  });
+
+  ensureMonthsSetup();
+  initMonthsSelector();
+  saveDatabase(currentUser);
+  showToast(`${toImport.length} lançamento(s) do extrato importado(s) e conferido(s)! 🎉`, 'success');
+}
+
+function bankAuditMarkSinglePaid(txId) {
+  const tx = (dbState?.transactions || []).find((t) => t.id === txId);
+  if (!tx) return;
+  tx.status = 'pago';
+  saveDatabase(currentUser);
+  showToast(`"${tx.descricao}" confirmado como pago! ✅`, 'success');
+}
+
+function bankAuditMarkAllMatchedPaid() {
+  const res = bankAuditState.lastResult;
+  if (!res) return;
+  let count = 0;
+  res.matched.forEach((m) => {
+    if (m.isPendingInSystem) {
+      const tx = (dbState?.transactions || []).find((t) => t.id === m.sysTx.id);
+      if (tx && tx.status !== 'pago') {
+        tx.status = 'pago';
+        count++;
+      }
+    }
+  });
+  if (count > 0) {
+    saveDatabase(currentUser);
+    showToast(`${count} lançamento(s) confirmado(s) como pago(s) conforme o extrato! ✅`, 'success');
+  }
+}
+
+function bankAuditEditSystemTx(txId) {
+  openTransactionModal(null, txId);
+}
+
+function buildBankAuditPlainSummary(res) {
+  if (!res) return '';
+  const missingPreview = res.missingInSystem.slice(0, 8)
+    .map((i) => `  - ${i.descricao}: ${formatBRL(i.valor)} (${i.tipo}${i.data ? `, ${formatDateBr(i.data)}` : ''})`)
+    .join('\n');
+  const mismatchPreview = res.valueMismatch.slice(0, 5)
+    .map((m) => `  - ${m.sysTx.descricao}: Banco ${formatBRL(m.bankItem.valor)} vs Painel ${formatBRL(m.sysTx.valor)}`)
+    .join('\n');
+
+  return [
+    `Fonte: ${res.sourceName} | Período: ${res.monthLabelText}`,
+    `Total no banco: ${res.totalBankItems} itens (Entradas ${formatBRL(res.bankEntradas)}, Saídas ${formatBRL(res.bankSaidas)})`,
+    `Total no painel: ${res.totalSystemTxs} itens (Entradas ${formatBRL(res.sysEntradas)}, Saídas ${formatBRL(res.sysSaidas)})`,
+    `Conferidos: ${res.matched.length} (${res.matchRate}%, sendo ${res.pendingConfirmedCount} ainda marcados como pendentes no painel)`,
+    `Divergências de valor: ${res.valueMismatch.length}`,
+    mismatchPreview ? mismatchPreview : '',
+    `Faltam lançar no painel: ${res.missingInSystem.length}`,
+    missingPreview ? missingPreview : '',
+    `Só no sistema (não apareceram no extrato): ${res.missingInBank.length}`
+  ].filter(Boolean).join('\n');
+}
+
+function buildBankAuditMarkdownSummary(res) {
+  if (!res) return '';
+  const missingLines = res.missingInSystem.slice(0, 5)
+    .map((i) => `&bull; **${escapeHTML(i.descricao)}**: ${formatBRL(i.valor)} (${i.tipo === 'receita' ? 'Receita' : 'Despesa'})`)
+    .join('\n') + (res.missingInSystem.length > 5 ? `\n&bull; *...e mais ${res.missingInSystem.length - 5} item(ns).*` : '');
+
+  const mismatchLines = res.valueMismatch.slice(0, 4)
+    .map((m) => `&bull; **${escapeHTML(m.sysTx.descricao)}**: Banco **${formatBRL(m.bankItem.valor)}** × Painel **${formatBRL(m.sysTx.valor)}**`)
+    .join('\n');
+
+  return `
+**Miau! Conferi o extrato (${escapeHTML(res.sourceName)}) — ${escapeHTML(res.monthLabelText)}!** 🏦🐾
+
+* **✅ Batem certinho:** **${res.matched.length}** de ${res.totalBankItems} (${res.matchRate}%)${res.pendingConfirmedCount > 0 ? ` — *${res.pendingConfirmedCount} ainda estava(m) pendente(s) no painel!*` : ''}
+* **🚨 Faltam lançar no painel:** **${res.missingInSystem.length}**
+${missingLines ? missingLines + '\n' : ''}* **⚠️ Divergências de valor:** **${res.valueMismatch.length}**
+${mismatchLines ? mismatchLines + '\n' : ''}* **📌 Só no sistema (fora deste extrato):** **${res.missingInBank.length}**
+* **Resumo Saídas:** Banco **${formatBRL(res.bankSaidas)}** × Painel **${formatBRL(res.sysSaidas)}**
+
+[action:openBankAudit|🔍 Abrir Detalhes e Lançar Faltantes] [action:openExtrato|📋 Ver Extrato do Painel]
+  `.trim();
+}
+
+function sendBankAuditSummaryToChat() {
+  if (!bankAuditState.lastResult) return;
+  const md = buildBankAuditMarkdownSummary(bankAuditState.lastResult);
+  closeBankAuditModal();
+  toggleAIChatModal(true);
+  appendChatMessageToUI('model', md);
+  scrollAIChatToBottom();
+}
+
+function runQuickBankAuditFromChatText(pastedText) {
+  const fallbackYear = currentMonth.split('-')[0];
+  const items = parseTextStatement(pastedText, false, fallbackYear);
+  if (!items || items.length === 0) {
+    return `Não consegui identificar valores claros nesse texto. Clique abaixo para abrir a conferência de extrato e enviar o arquivo (CSV, OFX, Excel, PDF ou Print) ou colar as linhas:\n\n[action:openBankAudit|🏦 Conferir Extrato Bancário]`;
+  }
+
+  bankAuditState.rawItems = items;
+  bankAuditState.sourceName = 'Extrato colado no chat';
+  bankAuditState.monthId = 'auto';
+  bankAuditState.scope = 'all';
+  bankAuditState.isCardBill = false;
+
+  const result = reconcileBankStatement(items, 'auto', 'all', 'Extrato colado no chat');
+  bankAuditState.lastResult = result;
+  bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
+  bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+  bankAuditState.activeTab = result.missingInSystem.length > 0 ? 'missing' : (result.valueMismatch.length > 0 ? 'mismatch' : 'matched');
+
+  return buildBankAuditMarkdownSummary(result);
+}
