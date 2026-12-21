@@ -5611,6 +5611,15 @@ function getCardNetSummary(cardId, monthId) {
 }
 
 /**
+ * Retorna as transações operacionais de um mês (excluindo despesas e abatimentos de cartões pausados no Cofre)
+ */
+function getTransactionsForMonth(monthId = currentMonth) {
+  const allMonthTxs = (dbState?.transactions || []).filter((tx) => tx.mes === monthId);
+  const pausedCardIds = new Set((dbState?.cards || []).filter((c) => c.status === 'pausado').map((c) => c.id));
+  return allMonthTxs.filter((tx) => !isPausedCardTransaction(tx, pausedCardIds));
+}
+
+/**
  * Fonte única de cálculo financeiro mensal (Dashboard, Extrato, Simulador, Excel e Assistente IA)
  * Cartões pausados ficam 100% isolados no Cofre e NÃO entram nas cobranças ou no Saldo Livre.
  */
@@ -16694,7 +16703,8 @@ window.onTxCategoryChange = function() {
 };
 
 function closeTransactionModal() {
-  document.getElementById('modal-transaction').classList.add('hidden');
+  const modal = document.getElementById('modal-transaction');
+  if (modal) modal.classList.add('hidden');
 }
 
 function onTxTypeChange(type, isEditing = false) {
@@ -16882,8 +16892,8 @@ function applyFixedTransactionEditWithScope(txId, originalTx, updatedFields, sco
         responsavel: updatedFields.responsavel
       };
     }
-    saveDatabase(currentUser);
     closeTransactionModal();
+    saveDatabase(currentUser);
     showToast('Lançamento atualizado apenas neste mês!', 'success');
     return;
   }
@@ -16939,8 +16949,8 @@ function applyFixedTransactionEditWithScope(txId, originalTx, updatedFields, sco
     }
   });
 
-  saveDatabase(currentUser);
   closeTransactionModal();
+  saveDatabase(currentUser);
   const labelScope = scope === 'all_months' ? 'TODOS os meses' : `de ${refMonth} em diante`;
   showToast(`Valor recorrente replicado para ${labelScope} (${updatedCount} lançamentos)! 🎉`, 'success');
 }
@@ -17033,15 +17043,20 @@ function handleSaveTransaction(e) {
         return;
       }
 
-      dbState.transactions[existingIdx] = {
-        ...dbState.transactions[existingIdx],
-        ...updatedFields
-      };
-      ensureMonthsSetup();
-      initMonthsSelector();
-      saveDatabase(currentUser);
-      closeTransactionModal();
-      showToast('Lançamento atualizado com sucesso!', 'success');
+      isSavingTransaction = true;
+      try {
+        dbState.transactions[existingIdx] = {
+          ...dbState.transactions[existingIdx],
+          ...updatedFields
+        };
+        ensureMonthsSetup();
+        initMonthsSelector();
+        closeTransactionModal();
+        saveDatabase(currentUser);
+        showToast('Lançamento atualizado com sucesso!', 'success');
+      } finally {
+        setTimeout(() => { isSavingTransaction = false; }, 300);
+      }
       return;
     }
   }
@@ -17127,8 +17142,8 @@ function handleSaveTransaction(e) {
 
       ensureMonthsSetup();
       initMonthsSelector();
-      saveDatabase(currentUser);
       closeTransactionModal();
+      saveDatabase(currentUser);
 
       const endObj = buildMonthObject(mesFinal);
       const endShort = endObj ? endObj.short : mesFinal;
@@ -17226,8 +17241,8 @@ function handleSaveTransaction(e) {
 
     ensureMonthsSetup();
     initMonthsSelector();
-    saveDatabase(currentUser);
     closeTransactionModal();
+    saveDatabase(currentUser);
 
     if (selectedCard && tipo === 'despesa') {
       const startObj = buildMonthObject(mesInicial);
