@@ -19350,34 +19350,70 @@ DIRETRIZES DE RESPOSTA:
 - Seja sempre realista e acolhedora.
 `;
 
-  // Tenta modelos compatíveis
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastErr = null;
+  // Usa a API atual Interactions com modelos vigentes (gemini-3.8-flash e fallback gemini-3.5-flash-lite)
+  const { text: generatedText } = await callGeminiInteractions({
+    apiKey,
+    input: `${systemInstruction}\n\nPergunta ou solicitação de Victor ou Rafaela: "${userText}"`,
+    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    generationConfig: {
+      max_output_tokens: 2048
+    }
+  });
+  if (generatedText) return generatedText;
+  throw new Error('Não foi possível obter resposta do Gemini.');
+}
 
-  for (const model of candidateModels) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const bodyPayload = {
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: `${systemInstruction}\n\nPergunta ou solicitação de Victor ou Rafaela: "${userText}"`
-              }
-            ]
+function extractTextFromGeminiResponse(data) {
+  if (!data || typeof data !== 'object') return '';
+  // Formato atual da Interactions API (steps)
+  if (Array.isArray(data.steps)) {
+    const modelChunks = [];
+    data.steps.forEach((step) => {
+      if (step && step.type === 'model_output' && Array.isArray(step.content)) {
+        step.content.forEach((part) => {
+          if (part && part.type === 'text' && typeof part.text === 'string') {
+            modelChunks.push(part.text);
           }
-        ],
-        generationConfig: {
-          temperature: 0.7,
-          topP: 0.95,
-          maxOutputTokens: 1024
-        }
-      };
+        });
+      }
+    });
+    if (modelChunks.length > 0) return modelChunks.join('');
+  }
+  // Fallback: formato legado Interactions (outputs)
+  if (Array.isArray(data.outputs)) {
+    for (let i = data.outputs.length - 1; i >= 0; i--) {
+      if (data.outputs[i] && data.outputs[i].type === 'text' && typeof data.outputs[i].text === 'string') {
+        return data.outputs[i].text;
+      }
+    }
+  }
+  // Fallback: formato clássico generateContent (candidates)
+  const candText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  return typeof candText === 'string' ? candText : '';
+}
+
+async function callGeminiInteractions({
+  apiKey,
+  input,
+  models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+  generationConfig = null,
+  responseFormat = null
+}) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+  const errors = [];
+
+  for (const model of models) {
+    try {
+      const bodyPayload = { model, input };
+      if (generationConfig) bodyPayload.generation_config = generationConfig;
+      if (responseFormat) bodyPayload.response_format = responseFormat;
 
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
         body: JSON.stringify(bodyPayload)
       });
 
@@ -19387,15 +19423,18 @@ DIRETRIZES DE RESPOSTA:
       }
 
       const data = await response.json();
-      const generatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (generatedText) return generatedText;
+      const text = extractTextFromGeminiResponse(data);
+      if (!text) {
+        throw new Error(`Resposta vazia do modelo ${model}.`);
+      }
+      return { text, model, data };
     } catch (e) {
-      lastErr = e;
-      console.warn(`[Gemini Assistant] Modelo ${model} indisponível, tentando próximo:`, e);
+      errors.push(`${model}: ${e?.message || e}`);
+      console.warn(`[Gemini Assistant] Modelo ${model} falhou na Interactions API:`, e);
     }
   }
 
-  throw lastErr || new Error('Não foi possível obter resposta do Gemini.');
+  throw new Error(errors.length > 0 ? errors.join(' | ') : 'Não foi possível obter resposta do Gemini.');
 }
 
 /**
@@ -20650,7 +20689,7 @@ REGRAS:
 - Em datas no formato DD-MM-YYYY ou DD/MM/YYYY converta para YYYY-MM-DD. Se não houver ano explícito, use ${defYear}.
 - Extraia todos os itens de todas as páginas sem omitir nenhum.`;
 
-  const parts = [{ text: prompt }];
+  const inputItems = [{ type: 'text', text: prompt }];
 
   if (file) {
     const base64Data = await new Promise((resolve, reject) => {
@@ -20664,42 +20703,68 @@ REGRAS:
       reader.readAsDataURL(file);
     });
     const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
-    parts.push({
-      inlineData: {
-        mimeType,
-        data: base64Data
-      }
-    });
+    if (mimeType === 'application/pdf') {
+      inputItems.push({
+        type: 'document',
+        data: base64Data,
+        mime_type: 'application/pdf'
+      });
+    } else {
+      inputItems.push({
+        type: 'image',
+        data: base64Data,
+        mime_type: mimeType
+      });
+    }
   } else if (text) {
-    parts.push({ text: `\nCONTEÚDO DO EXTRATO:\n${text.slice(0, 35000)}` });
+    inputItems.push({ type: 'text', text: `\nCONTEÚDO DO EXTRATO:\n${text.slice(0, 35000)}` });
   }
 
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastErr = null;
-
-  for (const model of candidateModels) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-            maxOutputTokens: model.includes('2.5') ? 32768 : 8192
+  const responseFormat = {
+    type: 'text',
+    mime_type: 'application/json',
+    schema: {
+      type: 'object',
+      properties: {
+        banco: { type: ['string', 'null'] },
+        saldoInicial: { type: ['number', 'null'] },
+        saldoFinal: { type: ['number', 'null'] },
+        totalEntradas: { type: ['number', 'null'] },
+        totalSaidas: { type: ['number', 'null'] },
+        itens: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              data: { type: 'string' },
+              descricao: { type: 'string' },
+              idOperacao: { type: ['string', 'null'] },
+              valor: { type: 'number' },
+              tipo: { type: 'string', enum: ['despesa', 'receita'] }
+            },
+            required: ['data', 'descricao', 'valor', 'tipo']
           }
-        })
+        }
+      },
+      required: ['itens']
+    }
+  };
+
+  const modelConfigs = [
+    { model: 'gemini-3.8-flash', generationConfig: { max_output_tokens: 32768, thinking_level: 'low' } },
+    { model: 'gemini-3.5-flash-lite', generationConfig: { max_output_tokens: 32768 } }
+  ];
+  const errors = [];
+
+  for (const cfg of modelConfigs) {
+    try {
+      const { text: rawOut } = await callGeminiInteractions({
+        apiKey,
+        input: inputItems,
+        models: [cfg.model],
+        generationConfig: cfg.generationConfig,
+        responseFormat
       });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || `HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-      const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       const cleanedJson = rawOut.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
       const parsed = JSON.parse(cleanedJson);
       const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.itens) ? parsed.itens : []);
@@ -20745,12 +20810,12 @@ REGRAS:
         })
         .filter(Boolean);
     } catch (e) {
-      lastErr = e;
-      console.warn(`[Mia Extrato] Modelo ${model} falhou na extração:`, e);
+      errors.push(`${cfg.model}: ${e?.message || e}`);
+      console.warn(`[Mia Extrato] Modelo ${cfg.model} falhou na extração:`, e);
     }
   }
 
-  throw lastErr || new Error('Não foi possível extrair os dados do arquivo com o Gemini.');
+  throw new Error(errors.length > 0 ? errors.join(' | ') : 'Não foi possível extrair os dados do arquivo com o Gemini.');
 }
 
 /**
