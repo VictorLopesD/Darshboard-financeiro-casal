@@ -63,7 +63,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=38">
+  <link rel="stylesheet" href="styles.css?v=39">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-brand-500 selection:text-white">
 
@@ -3838,7 +3838,11 @@
 
     <!-- Chat Quick Suggestions Chips -->
     <div class="px-3 py-2 bg-slate-50/60 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-[11px]">
-      <button type="button" onclick="openBankAuditModal()" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-indigo-600 border border-indigo-600 text-white hover:bg-indigo-700 font-bold transition active:scale-95 shadow-2xs flex items-center gap-1">
+      <button type="button" onclick="triggerMiaStatementUpload()" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-indigo-600 border border-indigo-600 text-white hover:bg-indigo-700 font-bold transition active:scale-95 shadow-2xs flex items-center gap-1">
+        <i class="fa-solid fa-paperclip text-[10px]"></i>
+        <span>Enviar Extrato</span>
+      </button>
+      <button type="button" onclick="openBankAuditModal()" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 font-bold transition active:scale-95 shadow-2xs flex items-center gap-1">
         🏦 Conferir Extrato
       </button>
       <button type="button" onclick="handleQuickPrompt('Qual o diagnóstico das contas do casal deste mês?')" class="whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-indigo-400 hover:text-indigo-600 font-semibold transition active:scale-95 shadow-2xs">
@@ -3866,8 +3870,17 @@
           <p class="font-bold text-indigo-950">Miau! Olá Victor & Rafaela! 🐾</p>
           <p>Sou a <strong>Mia</strong>, a consultora financeira inteligente de vocês (e protetora do orçamento dos bichanos!).</p>
           <p>Tenho acesso em tempo real ao orçamento mensal, aos cartões ativos, ao cofre de regularização e aos gastos com ração e areia. Em que posso ajudar hoje?</p>
-          <div class="pt-1 text-[10px] text-slate-600">
-            Dica: clique em uma das sugestões acima ou digite sua dúvida!
+          <div class="pt-1.5 flex flex-wrap gap-1.5">
+            <button type="button" onclick="triggerMiaStatementUpload()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white active:scale-95 rounded-xl text-[11px] font-bold shadow-xs transition cursor-pointer">
+              <i class="fa-solid fa-file-arrow-up text-[10px]"></i>
+              <span>Enviar arquivo do extrato</span>
+            </button>
+            <button type="button" onclick="openBankAuditModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 active:scale-95 rounded-xl text-[11px] font-semibold transition cursor-pointer">
+              <span>🏦 Colar / Opções</span>
+            </button>
+          </div>
+          <div class="pt-0.5 text-[10px] text-slate-500">
+            Aceito CSV, OFX, Excel, TXT, PDF ou Print do banco!
           </div>
         </div>
       </div>
@@ -3878,7 +3891,7 @@
       <div class="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[9px]">
         <i class="fa-solid fa-cat"></i>
       </div>
-      <span>Mia está analisando suas contas...</span>
+      <span id="ai-chat-typing-text">Mia está analisando suas contas...</span>
       <div class="chat-typing-dots flex gap-1 ml-1">
         <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce"></span>
         <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style="animation-delay: 0.2s"></span>
@@ -3888,14 +3901,23 @@
 
     <!-- Chat Input Area -->
     <div class="p-3 bg-white border-t border-slate-100 shrink-0">
+      <input
+        type="file"
+        id="ai-chat-statement-file"
+        accept=".csv,.ofx,.qfx,.xlsx,.xls,.txt,.pdf,.png,.jpg,.jpeg,.webp"
+        onchange="handleChatStatementFileUpload(event)"
+        class="hidden"
+      />
       <form id="ai-chat-form" onsubmit="handleAIChatSubmit(event)" class="flex items-center gap-2">
         <button
           type="button"
-          onclick="openBankAuditModal()"
-          title="Enviar ou colar extrato bancário para a Mia conferir"
+          id="btn-chat-upload-statement"
+          onclick="triggerMiaStatementUpload()"
+          title="Enviar arquivo do extrato bancário (CSV, OFX, Excel, TXT, PDF ou Print)"
+          aria-label="Enviar arquivo do extrato bancário"
           class="w-10 h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200/80 flex items-center justify-center shrink-0 active:scale-95 transition"
         >
-          <i class="fa-solid fa-file-invoice-dollar text-sm"></i>
+          <i class="fa-solid fa-paperclip text-sm"></i>
         </button>
         <input 
           type="text" 
@@ -4395,6 +4417,10 @@
               <p class="text-[11px] text-slate-500 mt-1">
                 <strong>CSV, OFX, Excel (.xlsx/.xls) e TXT</strong> funcionam na hora • <strong>PDF e Prints</strong> usam a IA Gemini
               </p>
+              <button type="button" onclick="event.stopPropagation(); document.getElementById('bank-audit-file').click();" class="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+                <i class="fa-solid fa-file-arrow-up text-[11px]"></i>
+                <span>Selecionar arquivo do extrato</span>
+              </button>
               <div id="bank-audit-file-pill" class="hidden mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-xs font-bold shadow-sm">
                 <i class="fa-solid fa-file-lines"></i>
                 <span id="bank-audit-file-name">extrato.csv</span>
@@ -4502,6 +4528,6 @@
 
 
   <!-- Application Core Script -->
-  <script src="app.js?v=38"></script>
+  <script src="app.js?v=39"></script>
 </body>
 </html>

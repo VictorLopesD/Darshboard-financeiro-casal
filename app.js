@@ -18506,7 +18506,16 @@ function clearAIChatHistory() {
       </div>
       <div class="bg-white border border-indigo-100/80 p-3.5 rounded-2xl rounded-tl-sm text-slate-700 shadow-2xs max-w-[85%] space-y-1.5 leading-relaxed">
         <p class="font-bold text-indigo-950">Miau! Conversa renovada! 🐾</p>
-        <p>Pronta para novas análises das finanças de Victor & Rafaela. Escolha uma das sugestões acima ou mande sua pergunta!</p>
+        <p>Pronta para novas análises das finanças de Victor & Rafaela. Escolha uma das sugestões acima, envie seu extrato ou mande sua pergunta!</p>
+        <div class="pt-1.5 flex flex-wrap gap-1.5">
+          <button type="button" onclick="triggerMiaStatementUpload()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white active:scale-95 rounded-xl text-[11px] font-bold shadow-xs transition cursor-pointer">
+            <i class="fa-solid fa-file-arrow-up text-[10px]"></i>
+            <span>Enviar arquivo do extrato</span>
+          </button>
+          <button type="button" onclick="openBankAuditModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 active:scale-95 rounded-xl text-[11px] font-semibold transition cursor-pointer">
+            <span>🏦 Colar / Opções</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -18661,6 +18670,10 @@ window.executeMiaAction = function(action, data) {
       switchTab('settings');
     } else if (action === 'openBankAudit') {
       openBankAuditModal();
+    } else if (action === 'uploadStatement') {
+      triggerMiaStatementUpload();
+    } else if (action === 'openGeminiKey') {
+      openGeminiKeyModal();
     } else if (action === 'prefillModal') {
       if (data) {
         const decoded = JSON.parse(decodeURIComponent(data));
@@ -18867,6 +18880,7 @@ Quando o usuário perguntar se você consegue alterar registros, adicionar despe
 - Responda afirmativamente com entusiasmo: Sim!
 - Explique que você entende comandos naturais no chat como "Lançar despesa de R$ 50 no Mercado", que você pode abrir o modal de lançamento já preenchido, e que eles também podem navegar para o Extrato para editar ou excluir registros existentes.
 - Você pode e deve incluir botões de ação interativos quando o usuário quiser criar, conferir extrato bancário ou alterar registros, usando a sintaxe especial:
+  [action:uploadStatement|📎 Enviar Arquivo do Extrato]
   [action:openBankAudit|🏦 Conferir Extrato Bancário]
   [action:openModal|➕ Novo Lançamento]
   [action:openExtrato|📋 Ir para Extrato]
@@ -19001,7 +19015,7 @@ Eu cruzo cada movimentação do seu banco com os lançamentos de **${ctx.monthLa
 
 Aceito **CSV, OFX, Excel (.xlsx/.xls), TXT**, **PDF / Print** (com a chave Gemini) ou você pode simplesmente **colar as linhas do extrato**!${lastSnippet}
 
-[action:openBankAudit|🏦 Abrir Conferência de Extrato]
+[action:uploadStatement|📎 Enviar Arquivo do Extrato] [action:openBankAudit|🏦 Colar Texto / Opções]
     `;
   } else if (asksAboutRecordAltering) {
     content = `
@@ -20329,6 +20343,150 @@ function reconcileBankStatement(bankItems, selectedMonth = 'auto', scope = 'all'
 }
 
 /**
+ * Lê e extrai transações de um arquivo de extrato bancário (OFX, CSV, Excel, TXT, PDF ou Print)
+ */
+async function parseBankStatementFile(file, { isCardBill = false, fallbackYear = null, onProgress = null } = {}) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const report = (msg) => {
+    if (typeof onProgress === 'function') onProgress(msg);
+  };
+
+  if (ext === 'ofx' || ext === 'qfx') {
+    const text = await readFileAsTextSmart(file);
+    return parseOFXStatement(text, isCardBill);
+  }
+  if (ext === 'csv') {
+    const text = await readFileAsTextSmart(file);
+    const csvItems = parseCSVStatement(text, isCardBill, fallbackYear);
+    return csvItems.length > 0 ? csvItems : parseTextStatement(text, isCardBill, fallbackYear);
+  }
+  if (ext === 'xlsx' || ext === 'xls') {
+    const buf = await file.arrayBuffer();
+    return parseExcelStatement(buf, isCardBill, fallbackYear);
+  }
+  if (ext === 'txt') {
+    const text = await readFileAsTextSmart(file);
+    const txtItems = parseTextStatement(text, isCardBill, fallbackYear);
+    if (txtItems.length === 0 && getGeminiApiKey()) {
+      report('Usando a IA Gemini para extrair movimentações do arquivo TXT...');
+      return await extractBankStatementWithGemini({ text, isCardBill, fallbackYear });
+    }
+    return txtItems;
+  }
+  if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+    if (!getGeminiApiKey()) {
+      throw new Error('NO_GEMINI_KEY');
+    }
+    report(`Mia (Gemini IA) está lendo seu ${ext === 'pdf' ? 'PDF' : 'print'} do extrato...`);
+    return await extractBankStatementWithGemini({ file, isCardBill, fallbackYear });
+  }
+
+  const text = await readFileAsTextSmart(file);
+  return parseTextStatement(text, isCardBill, fallbackYear);
+}
+
+/**
+ * Abre o seletor de arquivo diretamente pelo chat da Mia
+ */
+function triggerMiaStatementUpload() {
+  const input = document.getElementById('ai-chat-statement-file');
+  if (!input) {
+    openBankAuditModal();
+    return;
+  }
+  input.value = '';
+  input.click();
+}
+
+/**
+ * Processa o arquivo de extrato enviado diretamente pelo botão da Mia no chat
+ */
+async function handleChatStatementFileUpload(event) {
+  const fileInput = event?.target;
+  const file = fileInput?.files?.[0] || null;
+  if (!file) return;
+
+  // Garante que o chat da Mia esteja aberto
+  if (!isAIChatDrawerOpen) toggleAIChatModal(true);
+
+  const typingIndicator = document.getElementById('ai-chat-typing');
+  const typingTextEl = document.getElementById('ai-chat-typing-text');
+  const uploadBtn = document.getElementById('btn-chat-upload-statement');
+  const defaultTypingText = 'Mia está analisando suas contas...';
+
+  const setTyping = (msg) => {
+    if (typingTextEl && msg) typingTextEl.textContent = msg;
+    if (typingIndicator) typingIndicator.classList.remove('hidden');
+    scrollAIChatToBottom();
+  };
+
+  try {
+    setBankAuditFile(file);
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    appendChatMessageToUI('user', `📎 Extrato enviado: ${file.name} (${sizeKb} KB)`);
+    scrollAIChatToBottom();
+
+    if (uploadBtn) uploadBtn.disabled = true;
+    setTyping(`Lendo "${file.name}" e cruzando com os lançamentos...`);
+
+    const fallbackYear = currentMonth.split('-')[0];
+    const items = await parseBankStatementFile(file, {
+      isCardBill: false,
+      fallbackYear,
+      onProgress: setTyping
+    });
+
+    if (!items || items.length === 0) {
+      appendChatMessageToUI(
+        'model',
+        `Miau! Li o arquivo **${escapeHTML(file.name)}**, mas não encontrei movimentações com valores reconhecíveis.\n\nTente abrir a opção avançada para colar as linhas, ajustar se é **fatura de cartão** ou enviar em **CSV, OFX, Excel, PDF ou Print**:\n\n[action:uploadStatement|📎 Enviar Outro Arquivo] [action:openBankAudit|🏦 Abrir Conferência Avançada]`
+      );
+      showToast('Não encontrei movimentações com valores nesse arquivo.', 'warning');
+      return;
+    }
+
+    bankAuditState.rawItems = items;
+    bankAuditState.sourceName = file.name;
+    bankAuditState.monthId = 'auto';
+    bankAuditState.scope = 'all';
+    bankAuditState.isCardBill = false;
+
+    const result = reconcileBankStatement(items, 'auto', 'all', file.name);
+    bankAuditState.lastResult = result;
+    bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
+    bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+    if (result.missingInSystem.length > 0) bankAuditState.activeTab = 'missing';
+    else if (result.valueMismatch.length > 0) bankAuditState.activeTab = 'mismatch';
+    else if (result.missingInBank.length > 0) bankAuditState.activeTab = 'only_system';
+    else bankAuditState.activeTab = 'matched';
+
+    appendChatMessageToUI('model', buildBankAuditMarkdownSummary(result));
+    showToast(`Extrato conferido! ${result.matched.length} de ${result.totalBankItems} lançamento(s) batem com o painel.`, 'success');
+  } catch (err) {
+    console.error('[Mia Extrato] Erro ao enviar arquivo pelo chat:', err);
+    if (err.message === 'NO_GEMINI_KEY') {
+      appendChatMessageToUI(
+        'model',
+        `Para ler arquivos **PDF** ou **Print/Imagem**, preciso da sua chave gratuita do **Google Gemini**.\n\nVocê pode configurar rapidinho abaixo ou enviar um extrato em **CSV, OFX, Excel (.xlsx/.xls) ou TXT**, que eu leio na hora sem precisar de chave!\n\n[action:openGeminiKey|🔑 Configurar Chave Gemini] [action:uploadStatement|📎 Enviar CSV/OFX/Excel]`
+      );
+      showToast('Configure sua chave Gemini para ler PDF ou Print do extrato!', 'warning');
+    } else {
+      appendChatMessageToUI(
+        'model',
+        `Miau! Ocorreu um erro ao ler **${escapeHTML(file.name)}**: *${escapeHTML(err.message || 'formato não reconhecido')}*.\n\nVocê pode tentar outro arquivo ou abrir a conferência avançada para colar o texto:\n\n[action:uploadStatement|📎 Tentar Outro Arquivo] [action:openBankAudit|🏦 Abrir Conferência Avançada]`
+      );
+      showToast(`Erro ao ler extrato: ${err.message || 'formato não reconhecido'}`, 'error');
+    }
+  } finally {
+    if (typingIndicator) typingIndicator.classList.add('hidden');
+    if (typingTextEl) typingTextEl.textContent = defaultTypingText;
+    if (uploadBtn) uploadBtn.disabled = false;
+    if (fileInput) fileInput.value = '';
+    scrollAIChatToBottom();
+  }
+}
+
+/**
  * Executa a leitura do arquivo/texto e a conferência completa
  */
 async function runBankStatementAudit() {
@@ -20351,36 +20509,11 @@ async function runBankStatementAudit() {
     setBankAuditLoading(true, file ? `Lendo "${file.name}" e cruzando com os lançamentos...` : 'Analisando o extrato colado e cruzando com os lançamentos...');
 
     if (file) {
-      const ext = (file.name.split('.').pop() || '').toLowerCase();
-      if (ext === 'ofx' || ext === 'qfx') {
-        const text = await readFileAsTextSmart(file);
-        items = parseOFXStatement(text, isCardBill);
-      } else if (ext === 'csv') {
-        const text = await readFileAsTextSmart(file);
-        items = parseCSVStatement(text, isCardBill, fallbackYear);
-        if (items.length === 0) items = parseTextStatement(text, isCardBill, fallbackYear);
-      } else if (ext === 'xlsx' || ext === 'xls') {
-        const buf = await file.arrayBuffer();
-        items = parseExcelStatement(buf, isCardBill, fallbackYear);
-      } else if (ext === 'txt') {
-        const text = await readFileAsTextSmart(file);
-        items = parseTextStatement(text, isCardBill, fallbackYear);
-        if (items.length === 0 && getGeminiApiKey()) {
-          setBankAuditLoading(true, 'Usando a IA Gemini para extrair movimentações do arquivo TXT...');
-          items = await extractBankStatementWithGemini({ text, isCardBill, fallbackYear });
-        }
-      } else if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
-        if (!getGeminiApiKey()) {
-          setBankAuditLoading(false);
-          showToast('Para ler PDF ou Print do extrato, configure sua chave gratuita do Gemini (ícone 🔑 na Mia). CSV, OFX, Excel e texto colado funcionam sem chave!', 'warning');
-          return;
-        }
-        setBankAuditLoading(true, `Mia (Gemini IA) está lendo seu ${ext === 'pdf' ? 'PDF' : 'print'} do extrato...`);
-        items = await extractBankStatementWithGemini({ file, isCardBill, fallbackYear });
-      } else {
-        const text = await readFileAsTextSmart(file);
-        items = parseTextStatement(text, isCardBill, fallbackYear);
-      }
+      items = await parseBankStatementFile(file, {
+        isCardBill,
+        fallbackYear,
+        onProgress: (msg) => setBankAuditLoading(true, msg)
+      });
     } else {
       items = parseTextStatement(pastedText, isCardBill, fallbackYear);
       if (items.length === 0 && getGeminiApiKey()) {
@@ -20424,7 +20557,7 @@ async function runBankStatementAudit() {
     setBankAuditLoading(false);
     console.error('[Mia Extrato] Erro ao conferir extrato:', err);
     if (err.message === 'NO_GEMINI_KEY') {
-      showToast('Configure sua API Key do Gemini para analisar PDFs e imagens!', 'warning');
+      showToast('Para ler PDF ou Print do extrato, configure sua chave gratuita do Gemini (ícone 🔑 na Mia). CSV, OFX, Excel e texto colado funcionam sem chave!', 'warning');
     } else {
       showToast(`Erro ao ler extrato: ${err.message || 'formato não reconhecido'}`, 'error');
     }
