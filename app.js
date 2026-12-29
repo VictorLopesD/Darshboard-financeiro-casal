@@ -19729,6 +19729,7 @@ const bankAuditState = {
   bankMeta: null,
   activeTab: 'missing',
   selectedMissingIds: new Set(),
+  categoryOverrides: {},
   lastResult: null,
   lastSummaryText: '',
   dropzoneBound: false
@@ -21354,6 +21355,7 @@ async function handleChatStatementFileUpload(event) {
     bankAuditState.lastResult = result;
     bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
     bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+    bankAuditState.categoryOverrides = {};
     if (result.missingInSystem.length > 0) bankAuditState.activeTab = 'missing';
     else if (result.valueMismatch.length > 0) bankAuditState.activeTab = 'mismatch';
     else if (result.missingInBank.length > 0) bankAuditState.activeTab = 'only_system';
@@ -21454,6 +21456,7 @@ async function runBankStatementAudit() {
     bankAuditState.lastResult = result;
     bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
     bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+    bankAuditState.categoryOverrides = {};
 
     // Seleciona automaticamente a aba mais útil para começar
     if (result.missingInSystem.length > 0) bankAuditState.activeTab = 'missing';
@@ -21510,6 +21513,17 @@ function recomputeBankAuditIfOpen() {
   bankAuditState.selectedMissingIds = new Set(
     Array.from(bankAuditState.selectedMissingIds).filter((id) => stillMissingIds.has(id))
   );
+  // Preserva alterações de categoria apenas para itens ainda presentes em Faltam Lançar ou Internos
+  const stillInternalIds = new Set((updated.internalItems || []).map((i) => i.id));
+  if (bankAuditState.categoryOverrides && typeof bankAuditState.categoryOverrides === 'object') {
+    Object.keys(bankAuditState.categoryOverrides).forEach((id) => {
+      if (!stillMissingIds.has(id) && !stillInternalIds.has(id)) {
+        delete bankAuditState.categoryOverrides[id];
+      }
+    });
+  } else {
+    bankAuditState.categoryOverrides = {};
+  }
 
   renderBankAuditResults(updated);
 }
@@ -21673,19 +21687,33 @@ function renderBankAuditResults(res) {
     }
 
     const allSelected = res.missingInSystem.every((i) => bankAuditState.selectedMissingIds.has(i.id));
+    const selectedCount = bankAuditState.selectedMissingIds.size;
+    const bulkCatOptions = buildBankAuditCategoryOptionsHtml('');
     const headerBar = `
-      <div class="flex items-center justify-between px-2 py-1 text-[11px] text-slate-600">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-slate-600">
         <label class="inline-flex items-center gap-2 cursor-pointer font-semibold">
           <input type="checkbox" ${allSelected ? 'checked' : ''} onchange="bankAuditToggleSelectAllMissing(this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
           <span>Selecionar todos os ${res.missingInSystem.length} itens faltantes</span>
         </label>
-        <span class="text-slate-400">Entram como ✅ Pago/Recebido</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-500 font-medium hidden sm:inline">Categoria em lote:</span>
+            <select aria-label="Alterar categoria dos itens selecionados" ${selectedCount === 0 ? 'disabled' : ''} onchange="bankAuditApplyBulkCategory(this.value)" class="py-1 px-2 text-[11px] font-semibold bg-white border border-slate-200 rounded-lg text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none disabled:opacity-50 max-w-[185px]">
+              <option value="">🏷️ Aplicar nos selecionados...</option>
+              ${bulkCatOptions}
+            </select>
+          </div>
+          <span class="text-slate-400">Entram como ✅ Pago/Recebido</span>
+        </div>
       </div>
     `;
 
     listEl.innerHTML = headerBar + res.missingInSystem.map((item) => {
       const checked = bankAuditState.selectedMissingIds.has(item.id);
       const isRec = item.tipo === 'receita';
+      const chosenCategory = getBankAuditItemCategory(item);
+      const catOptionsHtml = buildBankAuditCategoryOptionsHtml(chosenCategory);
+      const hasOverride = !!(bankAuditState.categoryOverrides && bankAuditState.categoryOverrides[item.id]);
       return `
         <div class="p-3 rounded-2xl bg-white border border-rose-200/80 hover:border-rose-300 transition flex items-start sm:items-center justify-between gap-3">
           <div class="flex items-start gap-2.5 min-w-0 flex-1">
@@ -21697,9 +21725,16 @@ function renderBankAuditResults(res) {
                   ${isRec ? 'Receita' : 'Despesa'}
                 </span>
               </div>
-              <p class="text-[11px] text-slate-500 mt-0.5">
-                ${item.data ? `📅 ${formatDateBr(item.data)} • ` : ''}Sugestão: <strong>${escapeHTML(item.suggestedCategory)}</strong> (${escapeHTML(item.suggestedResponsavel)})
-              </p>
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-slate-500 mt-1">
+                ${item.data ? `<span>📅 ${formatDateBr(item.data)}</span>` : ''}
+                <label class="inline-flex items-center gap-1 min-w-0">
+                  <span class="sr-only">Categoria</span>
+                  <select aria-label="Categoria de ${escapeHTML(item.descricao)}" onchange="bankAuditSetItemCategory('${escapeHTML(item.id)}', this.value, this)" class="py-0.5 px-2 text-[11px] font-semibold bg-slate-50 hover:bg-white focus:bg-white border ${hasOverride ? 'border-indigo-400 text-indigo-800 bg-indigo-50/50' : 'border-slate-200 text-slate-700'} rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none max-w-[200px] cursor-pointer">
+                    ${catOptionsHtml}
+                  </select>
+                </label>
+                <span class="text-slate-400">(${escapeHTML(item.suggestedResponsavel)})</span>
+              </div>
             </div>
           </div>
           <div class="flex flex-col sm:flex-row items-end sm:items-center gap-2 shrink-0">
@@ -21819,6 +21854,9 @@ function renderBankAuditResults(res) {
       </p>
     ` + internalList.map((item) => {
       const isRec = item.tipo === 'receita';
+      const chosenCategory = getBankAuditItemCategory(item);
+      const catOptionsHtml = buildBankAuditCategoryOptionsHtml(chosenCategory);
+      const hasOverride = !!(bankAuditState.categoryOverrides && bankAuditState.categoryOverrides[item.id]);
       return `
         <div class="p-3 rounded-2xl bg-slate-50/80 border border-slate-200 flex items-start sm:items-center justify-between gap-3">
           <div class="min-w-0 flex-1">
@@ -21828,9 +21866,15 @@ function renderBankAuditResults(res) {
                 ${escapeHTML(item.internalLabel || 'Interno')}
               </span>
             </div>
-            <p class="text-[11px] text-slate-500 mt-0.5">
-              ${item.data ? `📅 ${formatDateBr(item.data)}` : ''}${item.opId ? ` • ID ${escapeHTML(item.opId)}` : ''}
-            </p>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-slate-500 mt-1">
+              ${item.data ? `<span>📅 ${formatDateBr(item.data)}</span>` : ''}${item.opId ? `<span>• ID ${escapeHTML(item.opId)}</span>` : ''}
+              <label class="inline-flex items-center gap-1 min-w-0">
+                <span class="sr-only">Categoria</span>
+                <select aria-label="Categoria de ${escapeHTML(item.descricao)}" onchange="bankAuditSetItemCategory('${escapeHTML(item.id)}', this.value, this)" class="py-0.5 px-2 text-[11px] font-semibold bg-white border ${hasOverride ? 'border-indigo-400 text-indigo-800 bg-indigo-50/50' : 'border-slate-200 text-slate-700'} rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none max-w-[200px] cursor-pointer">
+                  ${catOptionsHtml}
+                </select>
+              </label>
+            </div>
           </div>
           <div class="flex flex-col sm:flex-row items-end sm:items-center gap-2 shrink-0">
             <span class="text-sm font-extrabold ${isRec ? 'text-emerald-700' : 'text-slate-700'}">${isRec ? '+' : '-'}${formatBRL(item.valor)}</span>
@@ -21905,6 +21949,60 @@ function bankAuditToggleSelectAllMissing(checked) {
   renderBankAuditResults(bankAuditState.lastResult);
 }
 
+function getBankAuditItemCategory(item) {
+  if (!item) return 'Outros';
+  const override = bankAuditState.categoryOverrides && bankAuditState.categoryOverrides[item.id];
+  if (override) return override;
+  if (item.suggestedCategory) return item.suggestedCategory;
+  if (typeof guessCategoryAndRespForBankItem === 'function') {
+    return guessCategoryAndRespForBankItem(item.descricao, item.tipo).categoria || 'Outros';
+  }
+  return 'Outros';
+}
+
+function buildBankAuditCategoryOptionsHtml(selectedCategory) {
+  const cats = (typeof getAllCategories === 'function' ? getAllCategories() : []) || [];
+  const selectedClean = String(selectedCategory || '').trim();
+  const hasMatch = selectedClean && cats.some((c) => c.name.trim().toLowerCase() === selectedClean.toLowerCase());
+  let html = cats.map((c) => {
+    const isSel = selectedClean && c.name.trim().toLowerCase() === selectedClean.toLowerCase();
+    return `<option value="${escapeHTML(c.name)}" ${isSel ? 'selected' : ''}>${escapeHTML(c.icon || '🏷️')} ${escapeHTML(c.name)}</option>`;
+  }).join('');
+  if (selectedClean && !hasMatch) {
+    html += `<option value="${escapeHTML(selectedClean)}" selected>🏷️ ${escapeHTML(selectedClean)}</option>`;
+  }
+  return html;
+}
+
+function bankAuditSetItemCategory(itemId, category, selectEl = null) {
+  if (!itemId || !category) return;
+  if (!bankAuditState.categoryOverrides || typeof bankAuditState.categoryOverrides !== 'object') {
+    bankAuditState.categoryOverrides = {};
+  }
+  bankAuditState.categoryOverrides[itemId] = category;
+  if (selectEl && selectEl.classList) {
+    selectEl.classList.remove('border-slate-200', 'text-slate-700');
+    selectEl.classList.add('border-indigo-400', 'text-indigo-800', 'bg-indigo-50/50');
+  }
+}
+
+function bankAuditApplyBulkCategory(category) {
+  if (!category || !bankAuditState.lastResult) return;
+  const selectedIds = Array.from(bankAuditState.selectedMissingIds || []);
+  if (selectedIds.length === 0) {
+    showToast('Selecione pelo menos um item faltante para alterar a categoria!', 'warning');
+    return;
+  }
+  if (!bankAuditState.categoryOverrides || typeof bankAuditState.categoryOverrides !== 'object') {
+    bankAuditState.categoryOverrides = {};
+  }
+  selectedIds.forEach((id) => {
+    bankAuditState.categoryOverrides[id] = category;
+  });
+  renderBankAuditResults(bankAuditState.lastResult);
+  showToast(`Categoria "${category}" aplicada a ${selectedIds.length} item(ns) selecionado(s)! 🏷️`, 'success');
+}
+
 function bankAuditLaunchSingle(itemId) {
   const res = bankAuditState.lastResult;
   if (!res) return;
@@ -21921,7 +22019,7 @@ function bankAuditLaunchSingle(itemId) {
     tipo: item.tipo,
     valor: item.valor,
     descricao: item.descricao,
-    categoria: item.suggestedCategory || 'Outros',
+    categoria: getBankAuditItemCategory(item),
     responsavel: item.suggestedResponsavel || 'Casa',
     formaPagamento: targetPayment,
     mes: targetMonth,
@@ -21956,7 +22054,7 @@ function bankAuditImportSelected() {
       data: dueDate,
       dataVencimento: dueDate,
       descricao: item.descricao,
-      categoria: item.suggestedCategory || 'Outros',
+      categoria: getBankAuditItemCategory(item),
       responsavel: item.suggestedResponsavel || 'Casa',
       formaPagamento: targetPayment,
       lancadoPor: currentUser,
@@ -22096,6 +22194,7 @@ function runQuickBankAuditFromChatText(pastedText) {
   bankAuditState.lastResult = result;
   bankAuditState.lastSummaryText = buildBankAuditPlainSummary(result);
   bankAuditState.selectedMissingIds = new Set(result.missingInSystem.map((i) => i.id));
+  bankAuditState.categoryOverrides = {};
   bankAuditState.activeTab = result.missingInSystem.length > 0
     ? 'missing'
     : (result.valueMismatch.length > 0 ? 'mismatch' : (result.internalItems.length > 0 ? 'internal' : 'matched'));
